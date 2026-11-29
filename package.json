@@ -1,0 +1,24 @@
+{
+  "name": "model-risk-agent",
+  "version": "0.1.0",
+  "main": "index.js",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "lint": "eslint src/**/*",
+    "seed": "node scripts/seed.mjs",
+    "test": "node --test tests/gate.test.mjs tests/policy.test.mjs tests/review2.test.mjs tests/changes.test.mjs tests/explain.test.mjs tests/r3.test.mjs"
+  },
+  "devDependencies": {
+    "eslint": "^8.56.0",
+    "eslint-plugin-react-hooks": "^4.6.0"
+  },
+  "dependencies": {
+    "@forge/api": "^8.5.1",
+    "@forge/bridge": "7.4.0-next.4",
+    "@forge/kvs": "^2.1.3",
+    "@forge/react": "12.6.0-next.2",
+    "@forge/resolver": "2.0.2",
+    "react": "^18.2.0"
+  }
+}

@@ -1,0 +1,108 @@
+Sent by user
+
+Which models have stale validation evidence under the freshness policy?
+
+Sent by Rovo
+
+There are currently 3 models with stale validation evidence. Under the freshness policy, evidence is stale if the last validation is older than 365 days for Tier 1, 548 days for Tier 2, and 730 days for Tier 3.
+
+Model Key
+
+	
+
+Name
+
+	
+
+Tier
+
+	
+
+Owner
+
+	
+
+Evidence Age (Days)
+
+	
+
+Policy Max (Days)
+
+
+
+
+https://one-atlas-otsx.atlassian.net/browse/MRM-12
+
+	
+
+CVA Monte Carlo Exposure Engine
+
+	
+
+Tier 1
+
+	
+
+Hiroshi Tanabe
+
+	
+
+496
+
+	
+
+365
+
+
+
+
+https://one-atlas-otsx.atlassian.net/browse/MRM-7
+
+	
+
+Retail PD Scorecard 2026
+
+	
+
+Tier 1
+
+	
+
+Elena Kowalczyk
+
+	
+
+411
+
+	
+
+365
+
+
+
+
+https://one-atlas-otsx.atlassian.net/browse/MRM-1
+
+	
+
+EM FX Vol Surface v3
+
+	
+
+Tier 1
+
+	
+
+Priya Raman
+
+	
+
+378
+
+	
+
+365
+
+Prioritization: https://one-atlas-otsx.atlassian.net/browse/MRM-12 should be prioritized as its evidence is the most stale (131 days past the Tier 1 limit) and it also carries an open High-severity finding.
+
+

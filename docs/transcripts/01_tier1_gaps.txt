@@ -1,0 +1,135 @@
+Sent by user
+
+Which Tier 1 models are overdue for validation or missing evidence?
+
+Sent by Rovo
+
+There are currently 4 Tier 1 models with validation gaps (overdue, missing evidence, or stale evidence).
+
+Model Key
+
+	
+
+Name
+
+	
+
+Tier
+
+	
+
+Owner
+
+	
+
+Gap(s)
+
+	
+
+Days Overdue
+
+
+
+
+https://one-atlas-otsx.atlassian.net/browse/MRM-12
+
+	
+
+CVA Monte Carlo Exposure Engine
+
+	
+
+Tier 1
+
+	
+
+Hiroshi Tanabe
+
+	
+
+Overdue, Stale Evidence, Open High Findings
+
+	
+
+131
+
+
+
+
+https://one-atlas-otsx.atlassian.net/browse/MRM-9
+
+	
+
+IRRBB NII Simulator
+
+	
+
+Tier 1
+
+	
+
+Tomas Lindqvist
+
+	
+
+Missing Evidence, Open High Findings
+
+	
+
+??
+
+
+
+
+https://one-atlas-otsx.atlassian.net/browse/MRM-1
+
+	
+
+EM FX Vol Surface v3
+
+	
+
+Tier 1
+
+	
+
+Priya Raman
+
+	
+
+Overdue, Stale Evidence, Open High Findings
+
+	
+
+13
+
+
+
+
+https://one-atlas-otsx.atlassian.net/browse/MRM-7
+
+	
+
+Retail PD Scorecard 2026
+
+	
+
+Tier 1
+
+	
+
+Elena Kowalczyk
+
+	
+
+Overdue, Stale Evidence
+
+	
+
+46
+
+Note on Evidence Freshness: For Tier 1 models, evidence is considered stale if the last validation is older than 365 days. https://one-atlas-otsx.atlassian.net/browse/MRM-12 has the oldest evidence at 496 days.
+
+Prioritization: https://one-atlas-otsx.atlassian.net/browse/MRM-12 should be the top priority as it is significantly overdue (131 days), has stale evidence, and carries an open High-severity finding.
+
+

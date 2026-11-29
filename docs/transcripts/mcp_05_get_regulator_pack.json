@@ -1,0 +1,633 @@
+{
+  "generatedAt": "2026-11-29T20:45:12.491Z",
+  "summary": {
+    "models": 20,
+    "activeModels": 19,
+    "byTier": {
+      "Tier 1": 8,
+      "Tier 2": 7,
+      "Tier 3": 4
+    },
+    "validationsOverdue": 6,
+    "evidenceMissing": 3,
+    "evidenceStale": 3,
+    "modelsWithOpenHighFindings": 3,
+    "openFindings": 12,
+    "inValidationPassingGate": 2,
+    "inValidationBlocked": 4,
+    "aiModels": {
+      "total": 4,
+      "highRisk": 2,
+      "unclassified": 1,
+      "blocked": 2
+    }
+  },
+  "inventory": [
+    {
+      "key": "MRM-12",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-12",
+      "name": "CVA Monte Carlo Exposure Engine",
+      "tier": "Tier 1",
+      "type": "Pricing",
+      "owner": "Hiroshi Tanabe (XVA Quant)",
+      "status": "Approved",
+      "lastValidated": "2025-07-22",
+      "validationDue": "2026-07-22",
+      "daysOverdue": 130,
+      "evidence": "stale",
+      "evidenceAgeDays": 495,
+      "evidenceMaxAgeDays": 365,
+      "openFindings": 2,
+      "openHighFindings": 1
+    },
+    {
+      "key": "MRM-9",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-9",
+      "name": "IRRBB NII Simulator",
+      "tier": "Tier 1",
+      "type": "ALM / Liquidity",
+      "owner": "Tomas Lindqvist (Treasury ALM)",
+      "status": "In Validation",
+      "lastValidated": "2025-12-19",
+      "validationDue": "2026-12-19",
+      "daysOverdue": 0,
+      "evidence": "missing",
+      "evidenceMaxAgeDays": 365,
+      "openFindings": 2,
+      "openHighFindings": 1
+    },
+    {
+      "key": "MRM-1",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-1",
+      "name": "EM FX Vol Surface v3",
+      "tier": "Tier 1",
+      "type": "Pricing",
+      "owner": "Priya Raman (FX Options Quant)",
+      "status": "In Validation",
+      "lastValidated": "2025-11-17",
+      "validationDue": "2026-11-17",
+      "daysOverdue": 12,
+      "evidence": "stale",
+      "evidenceAgeDays": 377,
+      "evidenceMaxAgeDays": 365,
+      "openFindings": 2,
+      "openHighFindings": 1
+    },
+    {
+      "key": "MRM-7",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-7",
+      "name": "Retail PD Scorecard 2026",
+      "tier": "Tier 1",
+      "type": "Credit Risk",
+      "owner": "Elena Kowalczyk (Retail Credit Modelling)",
+      "status": "Approved",
+      "lastValidated": "2025-10-15",
+      "validationDue": "2026-10-15",
+      "daysOverdue": 45,
+      "evidence": "stale",
+      "evidenceAgeDays": 410,
+      "evidenceMaxAgeDays": 365,
+      "openFindings": 1,
+      "openHighFindings": 0
+    },
+    {
+      "key": "MRM-31",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-31",
+      "name": "IFRS 9 ECL Staging Model",
+      "tier": "Tier 1",
+      "type": "Credit Risk",
+      "owner": "Elena Kowalczyk (Retail Credit Modelling)",
+      "status": "Approved",
+      "lastValidated": "2025-12-14",
+      "validationDue": "2026-12-14",
+      "daysOverdue": 0,
+      "evidence": "fresh",
+      "evidenceAgeDays": 350,
+      "evidenceMaxAgeDays": 365,
+      "openFindings": 1,
+      "openHighFindings": 0
+    },
+    {
+      "key": "MRM-33",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-33",
+      "name": "Credit Underwriting Gradient Boosting Model",
+      "tier": "Tier 1",
+      "type": "AI / ML",
+      "owner": "Elena Kowalczyk (Retail Credit Modelling)",
+      "status": "In Validation",
+      "lastValidated": "2026-11-09",
+      "validationDue": "2026-12-24",
+      "daysOverdue": 0,
+      "evidence": "fresh",
+      "evidenceAgeDays": 20,
+      "evidenceMaxAgeDays": 365,
+      "openFindings": 1,
+      "openHighFindings": 0,
+      "aiRiskClass": "High-risk",
+      "aiImpactAssessmentLinked": false
+    },
+    {
+      "key": "MRM-5",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-5",
+      "name": "Historical VaR Engine v5",
+      "tier": "Tier 1",
+      "type": "Market Risk",
+      "owner": "Marcus Oyelaran (Market Risk Analytics)",
+      "status": "Approved",
+      "lastValidated": "2026-04-18",
+      "validationDue": "2027-04-18",
+      "daysOverdue": 0,
+      "evidence": "fresh",
+      "evidenceAgeDays": 225,
+      "evidenceMaxAgeDays": 365,
+      "openFindings": 0,
+      "openHighFindings": 0
+    },
+    {
+      "key": "MRM-30",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-30",
+      "name": "FRTB Expected Shortfall IMA Engine",
+      "tier": "Tier 1",
+      "type": "Market Risk",
+      "owner": "Marcus Oyelaran (Market Risk Analytics)",
+      "status": "Draft",
+      "validationDue": "2027-02-27",
+      "daysOverdue": 0,
+      "evidence": "missing",
+      "evidenceMaxAgeDays": 365,
+      "openFindings": 0,
+      "openHighFindings": 0
+    },
+    {
+      "key": "MRM-21",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-21",
+      "name": "Transaction Monitoring Anomaly Detector",
+      "tier": "Tier 2",
+      "type": "Financial Crime",
+      "owner": "Grace Mbeki (Financial Crime Analytics)",
+      "status": "In Validation",
+      "lastValidated": "2025-11-24",
+      "validationDue": "2026-11-24",
+      "daysOverdue": 5,
+      "evidence": "missing",
+      "evidenceMaxAgeDays": 548,
+      "openFindings": 1,
+      "openHighFindings": 0
+    },
+    {
+      "key": "MRM-24",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-24",
+      "name": "Mortgage Prepayment Speed Model",
+      "tier": "Tier 2",
+      "type": "ALM / Liquidity",
+      "owner": "Sofia Marchetti (Mortgage Analytics)",
+      "status": "Approved",
+      "lastValidated": "2025-09-15",
+      "validationDue": "2026-09-15",
+      "daysOverdue": 75,
+      "evidence": "fresh",
+      "evidenceAgeDays": 440,
+      "evidenceMaxAgeDays": 548,
+      "openFindings": 1,
+      "openHighFindings": 0
+    },
+    {
+      "key": "MRM-15",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-15",
+      "name": "Swaption SABR Calibrator v2",
+      "tier": "Tier 2",
+      "type": "Pricing",
+      "owner": "Aisha Bello (Rates Quant)",
+      "status": "Approved",
+      "lastValidated": "2025-12-24",
+      "validationDue": "2026-12-24",
+      "daysOverdue": 0,
+      "evidence": "fresh",
+      "evidenceAgeDays": 340,
+      "evidenceMaxAgeDays": 548,
+      "openFindings": 0,
+      "openHighFindings": 0
+    },
+    {
+      "key": "MRM-18",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-18",
+      "name": "Counterparty PD Scorecard v2",
+      "tier": "Tier 2",
+      "type": "Credit Risk",
+      "owner": "You (the user who ran setup)",
+      "status": "In Validation",
+      "lastValidated": "2026-01-13",
+      "validationDue": "2027-01-08",
+      "daysOverdue": 0,
+      "evidence": "fresh",
+      "evidenceAgeDays": 320,
+      "evidenceMaxAgeDays": 548,
+      "openFindings": 0,
+      "openHighFindings": 0
+    },
+    {
+      "key": "MRM-20",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-20",
+      "name": "Liquidity Stress Outflow Model",
+      "tier": "Tier 2",
+      "type": "ALM / Liquidity",
+      "owner": "Tomas Lindqvist (Treasury ALM)",
+      "status": "Approved",
+      "lastValidated": "2026-06-17",
+      "validationDue": "2027-06-17",
+      "daysOverdue": 0,
+      "evidence": "fresh",
+      "evidenceAgeDays": 165,
+      "evidenceMaxAgeDays": 548,
+      "openFindings": 0,
+      "openHighFindings": 0
+    },
+    {
+      "key": "MRM-23",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-23",
+      "name": "Equity Factor Risk Model (APAC)",
+      "tier": "Tier 2",
+      "type": "Market Risk",
+      "owner": "Marcus Oyelaran (Market Risk Analytics)",
+      "status": "Approved",
+      "lastValidated": "2026-01-28",
+      "validationDue": "2027-01-28",
+      "daysOverdue": 0,
+      "evidence": "fresh",
+      "evidenceAgeDays": 305,
+      "evidenceMaxAgeDays": 548,
+      "openFindings": 0,
+      "openHighFindings": 0
+    },
+    {
+      "key": "MRM-35",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-35",
+      "name": "Life Insurance Pricing ML Model",
+      "tier": "Tier 2",
+      "type": "AI / ML",
+      "owner": "Tomasz Brandt (Actuarial Data Science)",
+      "status": "Approved",
+      "lastValidated": "2026-08-11",
+      "validationDue": "2027-06-17",
+      "daysOverdue": 0,
+      "evidence": "fresh",
+      "evidenceAgeDays": 110,
+      "evidenceMaxAgeDays": 548,
+      "openFindings": 0,
+      "openHighFindings": 0,
+      "aiRiskClass": "High-risk",
+      "aiImpactAssessmentLinked": true
+    },
+    {
+      "key": "MRM-28",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-28",
+      "name": "Collateral Haircut Calculator",
+      "tier": "Tier 3",
+      "type": "Credit Risk",
+      "owner": "Hiroshi Tanabe (XVA Quant)",
+      "status": "Approved",
+      "lastValidated": "2024-11-09",
+      "validationDue": "2026-11-09",
+      "daysOverdue": 20,
+      "evidence": "missing",
+      "evidenceMaxAgeDays": 730,
+      "openFindings": 0,
+      "openHighFindings": 0
+    },
+    {
+      "key": "MRM-36",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-36",
+      "name": "Client Email Reply Assistant (GenAI)",
+      "tier": "Tier 3",
+      "type": "AI / ML",
+      "owner": "Daniel Okafor (Operations Data Science)",
+      "status": "In Validation",
+      "lastValidated": "2026-11-14",
+      "validationDue": "2027-01-28",
+      "daysOverdue": 0,
+      "evidence": "fresh",
+      "evidenceAgeDays": 15,
+      "evidenceMaxAgeDays": 730,
+      "openFindings": 1,
+      "openHighFindings": 0,
+      "aiRiskClass": "Limited risk",
+      "aiImpactAssessmentLinked": false
+    },
+    {
+      "key": "MRM-26",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-26",
+      "name": "Commodity Forward Curve Builder",
+      "tier": "Tier 3",
+      "type": "Pricing",
+      "owner": "Aisha Bello (Rates Quant)",
+      "status": "Approved",
+      "lastValidated": "2025-09-25",
+      "validationDue": "2027-09-25",
+      "daysOverdue": 0,
+      "evidence": "fresh",
+      "evidenceAgeDays": 430,
+      "evidenceMaxAgeDays": 730,
+      "openFindings": 0,
+      "openHighFindings": 0
+    },
+    {
+      "key": "MRM-27",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-27",
+      "name": "LLM Trade-Comment Classifier",
+      "tier": "Tier 3",
+      "type": "AI / ML",
+      "owner": "Daniel Okafor (Operations Data Science)",
+      "status": "Draft",
+      "validationDue": "2027-01-13",
+      "daysOverdue": 0,
+      "evidence": "missing",
+      "evidenceMaxAgeDays": 730,
+      "openFindings": 0,
+      "openHighFindings": 0,
+      "aiRiskClass": "Not classified",
+      "aiImpactAssessmentLinked": false
+    },
+    {
+      "key": "MRM-29",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-29",
+      "name": "Bond Liquidity Score v1",
+      "tier": "Tier 3",
+      "type": "Market Risk",
+      "owner": "Marcus Oyelaran (Market Risk Analytics)",
+      "status": "Retired",
+      "lastValidated": "2024-06-12",
+      "validationDue": "2025-10-25",
+      "daysOverdue": 0,
+      "evidence": "fresh",
+      "evidenceAgeDays": 900,
+      "evidenceMaxAgeDays": 730,
+      "openFindings": 0,
+      "openHighFindings": 0
+    }
+  ],
+  "openFindings": [
+    {
+      "key": "MRM-2",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-2",
+      "model": "MRM-1",
+      "severity": "High",
+      "status": "Open",
+      "raised": "2026-11-29",
+      "summary": "Wing extrapolation produces calendar arbitrage in illiquid tenors (TRY, ZAR, EGP)"
+    },
+    {
+      "key": "MRM-3",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-3",
+      "model": "MRM-1",
+      "severity": "Medium",
+      "status": "In Remediation",
+      "raised": "2026-11-29",
+      "summary": "Stale-quote filter threshold is not documented or back-tested"
+    },
+    {
+      "key": "MRM-8",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-8",
+      "model": "MRM-7",
+      "severity": "Medium",
+      "status": "Open",
+      "raised": "2026-11-29",
+      "summary": "Population drift on bureau-score characteristic approaching action threshold"
+    },
+    {
+      "key": "MRM-10",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-10",
+      "model": "MRM-9",
+      "severity": "High",
+      "status": "Open",
+      "raised": "2026-11-29",
+      "summary": "Deposit beta assumption not supported for falling-rate scenarios"
+    },
+    {
+      "key": "MRM-11",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-11",
+      "model": "MRM-9",
+      "severity": "Medium",
+      "status": "Open",
+      "raised": "2026-11-29",
+      "summary": "Non-maturity deposit run-off profile lacks sensitivity analysis"
+    },
+    {
+      "key": "MRM-13",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-13",
+      "model": "MRM-12",
+      "severity": "High",
+      "status": "Open",
+      "raised": "2026-11-29",
+      "summary": "Wrong-way risk multiplier is static and not recalibrated since 2024"
+    },
+    {
+      "key": "MRM-14",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-14",
+      "model": "MRM-12",
+      "severity": "Medium",
+      "status": "In Remediation",
+      "raised": "2026-11-29",
+      "summary": "Margin period of risk not differentiated for illiquid collateral"
+    },
+    {
+      "key": "MRM-22",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-22",
+      "model": "MRM-21",
+      "severity": "Medium",
+      "status": "Open",
+      "raised": "2026-11-29",
+      "summary": "No explainability output for alerts above the escalation threshold"
+    },
+    {
+      "key": "MRM-25",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-25",
+      "model": "MRM-24",
+      "severity": "Medium",
+      "status": "Open",
+      "raised": "2026-11-29",
+      "summary": "High-coupon bucket prepayments under-predicted by 18%"
+    },
+    {
+      "key": "MRM-32",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-32",
+      "model": "MRM-31",
+      "severity": "Low",
+      "status": "Open",
+      "raised": "2026-11-29",
+      "summary": "Post-model adjustment methodology lacks a retirement criterion"
+    },
+    {
+      "key": "MRM-34",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-34",
+      "model": "MRM-33",
+      "severity": "Medium",
+      "status": "Open",
+      "raised": "2026-11-29",
+      "summary": "Human review procedure for declined applications is not documented"
+    },
+    {
+      "key": "MRM-37",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-37",
+      "model": "MRM-36",
+      "severity": "Low",
+      "status": "Open",
+      "raised": "2026-11-29",
+      "summary": "Sampling plan for weekly accuracy review is not risk-based"
+    }
+  ],
+  "approvalGate": [
+    {
+      "key": "MRM-1",
+      "name": "EM FX Vol Surface v3",
+      "decision": "blocked",
+      "reason": "MRM-1 cannot be approved because an unresolved High-severity finding is a known material weakness, so the model must not go into use.",
+      "blockers": [
+        "1 open High-severity finding (MRM-2)"
+      ],
+      "warnings": [
+        "Validation evidence is stale: last validated 377 days ago, policy maximum for Tier 1 is 365 days",
+        "1 open Medium-severity finding(s) (MRM-3)"
+      ],
+      "sources": [
+        {
+          "kind": "finding",
+          "ref": "MRM-2",
+          "label": "MRM-2 \"Wing extrapolation produces calendar arbitrage in illiquid…\"",
+          "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-2"
+        }
+      ]
+    },
+    {
+      "key": "MRM-9",
+      "name": "IRRBB NII Simulator",
+      "decision": "blocked",
+      "reason": "MRM-9 cannot be approved because an unresolved High-severity finding is a known material weakness, so the model must not go into use; and an approval has to rest on a validation report, and none is linked.",
+      "blockers": [
+        "1 open High-severity finding (MRM-10)",
+        "no validation evidence attached (the Validation Evidence field is empty)"
+      ],
+      "warnings": [
+        "1 open Medium-severity finding(s) (MRM-11)"
+      ],
+      "sources": [
+        {
+          "kind": "finding",
+          "ref": "MRM-10",
+          "label": "MRM-10 \"Deposit beta assumption not supported for falling-rate scenarios\"",
+          "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-10"
+        },
+        {
+          "kind": "model",
+          "ref": "the Validation Evidence field of MRM-9",
+          "label": "MRM-9 Validation Evidence field",
+          "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-9"
+        }
+      ]
+    },
+    {
+      "key": "MRM-18",
+      "name": "Counterparty PD Scorecard v2",
+      "decision": "pass",
+      "reason": "MRM-18 passes every gate check.",
+      "blockers": [],
+      "warnings": [],
+      "sources": []
+    },
+    {
+      "key": "MRM-21",
+      "name": "Transaction Monitoring Anomaly Detector",
+      "decision": "blocked",
+      "reason": "MRM-21 cannot be approved because an approval has to rest on a validation report, and none is linked.",
+      "blockers": [
+        "no validation evidence attached (the Validation Evidence field is empty)"
+      ],
+      "warnings": [
+        "1 open Medium-severity finding(s) (MRM-22)"
+      ],
+      "sources": [
+        {
+          "kind": "model",
+          "ref": "the Validation Evidence field of MRM-21",
+          "label": "MRM-21 Validation Evidence field",
+          "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-21"
+        }
+      ]
+    },
+    {
+      "key": "MRM-33",
+      "name": "Credit Underwriting Gradient Boosting Model",
+      "decision": "blocked",
+      "reason": "MRM-33 cannot be approved because a high-risk AI model needs an impact assessment on record before it is used.",
+      "blockers": [
+        "the high-risk AI model has no impact assessment linked (the AI Impact Assessment field is empty)"
+      ],
+      "warnings": [
+        "1 open Medium-severity finding(s) (MRM-34)"
+      ],
+      "sources": [
+        {
+          "kind": "model",
+          "ref": "the AI Impact Assessment field of MRM-33",
+          "label": "MRM-33 AI Impact Assessment field",
+          "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-33"
+        }
+      ]
+    },
+    {
+      "key": "MRM-36",
+      "name": "Client Email Reply Assistant (GenAI)",
+      "decision": "pass",
+      "reason": "MRM-36 passes every gate check.",
+      "blockers": [],
+      "warnings": [],
+      "sources": []
+    }
+  ],
+  "approvalRecords": [
+    {
+      "key": "MRM-15",
+      "name": "Swaption SABR Calibrator v2",
+      "approvedBy": "Kaushik",
+      "approvedAt": "2026-11-29T17:04:04.293Z",
+      "independentValidator": true,
+      "evidenceAgeDaysAtApproval": 340,
+      "openFindingsAccepted": [],
+      "changedSinceApproval": "no changes",
+      "revalidationRecommended": false
+    },
+    {
+      "key": "MRM-35",
+      "name": "Life Insurance Pricing ML Model",
+      "approvedBy": "Kaushik",
+      "approvedAt": "2026-11-29T20:18:37.782Z",
+      "independentValidator": true,
+      "teams": {
+        "status": "no-owner",
+        "shared": []
+      },
+      "evidenceAgeDaysAtApproval": 110,
+      "openFindingsAccepted": [],
+      "changedSinceApproval": "no changes",
+      "revalidationRecommended": false
+    }
+  ],
+  "policy": {
+    "version": 1,
+    "summary": [
+      "Approval is refused for: open high-severity finding; no validation report linked; evidence is an agent draft; approver owns the model; approver is not in the model validators role; approver shares an atlassian team with the owner; approver cannot be identified; ai model has no risk class; ai model is classed as a prohibited practice; high-risk ai model without an impact assessment; high-risk ai model without technical documentation.",
+      "Warnings only: open medium-severity finding; validation older than the tier limit; no model documentation linked.",
+      "Evidence is stale when the last validation is older than 365 days (Tier 1), 548 days (Tier 2), 730 days (Tier 3).",
+      "Policy version 1, last changed 2026-11-29 by Kaushik."
+    ]
+  },
+  "assembledFrom": {
+    "models": 20,
+    "findings": 17,
+    "linkedPages": 33,
+    "approvalRecords": 2,
+    "changeHistories": 2,
+    "lookups": 74,
+    "elapsedSeconds": 3.1
+  },
+  "note": "Read from Jira and Confluence at generatedAt. Nothing was written. To create the Confluence page, use generate-regulator-pack (needs confirmation)."
+}

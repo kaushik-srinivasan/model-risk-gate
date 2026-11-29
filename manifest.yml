@@ -1,0 +1,322 @@
+modules:
+  jira:globalPage:
+    - key: mrm-dashboard
+      resource: dashboard
+      resolver:
+        function: resolver
+      render: native
+      title: Model Risk Gate
+      icon: resource:agent-resource;icon.svg
+  jira:adminPage:
+    - key: mrm-admin
+      resource: admin
+      resolver:
+        function: admin-resolver
+      render: native
+      title: Model Risk Gate setup and policy
+      icon: resource:agent-resource;icon.svg
+  jira:issueContext:
+    - key: mrm-issue-gate
+      resource: issue
+      resolver:
+        function: resolver
+      render: native
+      title: Model risk gate
+      icon: resource:agent-resource;icon.svg
+      label: Approval gate checklist
+      displayConditions:
+        issueType: Model
+  jira:workflowValidator:
+    - key: mrm-approval-gate
+      name: Model approval gate (Model Risk)
+      description: >-
+        Blocks the transition while the model has open High-severity findings or no
+        validation evidence, or when the approver is the model owner or is not in
+        the Model Validators project role.
+      function: approval-gate
+      projectTypes:
+        - company-managed
+  trigger:
+    - key: mrm-approval-record
+      function: approval-record
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+  rovo:agent:
+    - key: mrm-agent
+      name: Model Risk Validation Agent
+      description: >-
+        Answers questions about the model inventory (overdue validations, missing
+        evidence, open findings), checks approval readiness, and drafts validation
+        summary pages in Confluence.
+      prompt: resource:agent-resource;prompt.txt
+      icon: resource:agent-resource;icon.svg
+      conversationStarters:
+        - Which Tier 1 models are overdue for validation or missing evidence?
+        - Can the EM FX Vol Surface model be approved? What is blocking it?
+        - What changed on the Swaption SABR Calibrator since it was approved?
+      actions:
+        - list-model-gaps
+        - get-model-dossier
+        - check-approval-readiness
+        - publish-validation-summary
+        - what-changed-since-approval
+        - generate-regulator-pack
+        - get-gate-policy
+        - get-team-context
+        - request-approval
+  rovo:mcp:
+    - key: mrm-mcp
+      name: Model Risk Gate
+      tools:
+        - list-model-gaps
+        - get-model-dossier
+        - check-approval-readiness
+        - what-changed-since-approval
+        - get-regulator-pack
+        - get-gate-policy
+        - get-team-context
+        - request-approval
+  action:
+    - key: list-model-gaps
+      name: List model inventory gaps
+      function: action-list-gaps
+      actionVerb: GET
+      description: >-
+        Lists inventory models with their control gaps (overdue validation, missing
+        or stale evidence, open High findings) plus inventory totals. Use for any question
+        about which models are overdue, at risk or missing evidence.
+      inputs:
+        gap:
+          title: Gap filter
+          type: string
+          required: false
+          description: >-
+            One of "overdue", "missing-evidence", "stale-evidence",
+            "open-high-findings", "any-gap" or "all". Defaults to "any-gap".
+        tier:
+          title: Tier
+          type: string
+          required: false
+          description: Optional tier filter, "1", "2" or "3".
+    - key: get-model-dossier
+      name: Get model dossier
+      function: action-dossier
+      actionVerb: GET
+      description: >-
+        Returns one model's inventory fields, findings, approval-gate result and the
+        text of its Confluence documentation and validation report. Always call
+        before drafting a validation summary.
+      inputs:
+        model:
+          title: Model
+          type: string
+          required: true
+          description: The Jira issue key of the model (for example MRM-12) or part of the model name.
+    - key: check-approval-readiness
+      name: Check approval readiness
+      function: action-readiness
+      actionVerb: GET
+      description: >-
+        Runs the same approval gate the Jira workflow enforces and reports whether a
+        model can move to Approved and exactly what blocks it.
+      inputs:
+        model:
+          title: Model
+          type: string
+          required: true
+          description: The Jira issue key of the model (for example MRM-12) or part of the model name.
+    - key: what-changed-since-approval
+      name: What changed since approval
+      function: action-what-changed
+      actionVerb: GET
+      description: >-
+        Lists what changed on one model since its last recorded approval: field
+        changes, findings raised and Confluence page edits, with real dates, and
+        whether revalidation is recommended.
+      inputs:
+        model:
+          title: Model
+          type: string
+          required: true
+          description: The Jira issue key of the model (for example MRM-12) or part of the model name.
+    - key: get-regulator-pack
+      name: Get regulator pack data
+      function: action-pack-data
+      actionVerb: GET
+      description: >-
+        Returns the regulator pack as data without writing anything: inventory with
+        tiers and validation status, open findings, approval-gate results with reasons
+        and sources, approval records, changes since approval and the policy applied.
+      inputs:
+        scope:
+          title: Scope
+          type: string
+          required: false
+          description: Optional. Leave empty for the whole inventory.
+    - key: get-gate-policy
+      name: Get gate policy
+      function: action-gate-policy
+      actionVerb: GET
+      description: >-
+        Returns the approval-gate policy in force on this site: each rule, whether it
+        blocks or warns, the evidence age limit per tier, and the SR 11-7, EU AI Act
+        and ISO 42001 requirement each rule maps to.
+      inputs:
+        framework:
+          title: Framework
+          type: string
+          required: false
+          description: Optional. "sr11-7", "eu-ai-act" or "iso-42001" if the user asks about one framework.
+    - key: get-team-context
+      name: Get team context
+      function: action-team-context
+      actionVerb: GET
+      description: >-
+        Reads Atlassian Teamwork Graph for one model: the teams of the person asking
+        and of the model owner, whether they share a team, and what the gate's
+        team-independence rule makes of it.
+      inputs:
+        model:
+          title: Model
+          type: string
+          required: true
+          description: The Jira issue key of the model (for example MRM-12) or part of the model name.
+    - key: request-approval
+      name: Request approval
+      function: action-request-approval
+      actionVerb: CREATE
+      description: >-
+        Requests approval of a model for the person asking. If the gate passes it adds
+        an approval-request comment to the Jira work item; it never approves. If the
+        gate refuses, nothing is written and the reason and sources are returned.
+      inputs:
+        model:
+          title: Model
+          type: string
+          required: true
+          description: The Jira issue key of the model (for example MRM-12) or part of the model name.
+        note:
+          title: Note
+          type: string
+          required: false
+          description: Optional one-line note for the validator, for example why approval is being requested now.
+    - key: generate-regulator-pack
+      name: Generate regulator pack
+      function: action-regulator-pack
+      actionVerb: CREATE
+      description: >-
+        Creates a point-in-time regulator pack page in Confluence: inventory, tiers,
+        validation status, open findings, approval records, evidence freshness and
+        changes since approval. Only call after the user confirms.
+      inputs:
+        note:
+          title: Cover note
+          type: string
+          required: false
+          description: Optional one-line cover note for the pack, for example the exam or review it is for.
+    - key: publish-validation-summary
+      name: Publish validation summary draft
+      function: action-publish-summary
+      actionVerb: CREATE
+      description: >-
+        Creates a DRAFT validation summary page in Confluence for one model and
+        links it to its Jira issue. Facts come from Jira; you supply the narrative.
+        Only call after the user confirms.
+      inputs:
+        model:
+          title: Model
+          type: string
+          required: true
+          description: The Jira issue key of the model (for example MRM-12).
+        executiveSummary:
+          title: Executive summary
+          type: string
+          required: true
+          description: 3-6 sentence executive summary of the validation outcome, grounded in the dossier.
+        assessment:
+          title: Assessment
+          type: string
+          required: true
+          description: >-
+            Assessment covering conceptual soundness, data and implementation,
+            outcomes analysis and ongoing monitoring. Plain text; separate
+            paragraphs with blank lines.
+        recommendation:
+          title: Recommendation
+          type: string
+          required: true
+          description: One of "Approve", "Approve with conditions" or "Do not approve", consistent with the approval gate.
+        conditions:
+          title: Conditions and follow-ups
+          type: string
+          required: false
+          description: Conditions, remediation actions or follow-ups, one per line.
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: admin-resolver
+      handler: index.adminHandler
+    - key: approval-gate
+      handler: index.approvalGate
+    - key: approval-record
+      handler: index.onIssueUpdated
+    - key: action-list-gaps
+      handler: index.listModelGaps
+    - key: action-dossier
+      handler: index.getModelDossier
+    - key: action-readiness
+      handler: index.checkApprovalReadiness
+    - key: action-publish-summary
+      handler: index.publishValidationSummary
+    - key: action-what-changed
+      handler: index.whatChangedSinceApproval
+    - key: action-regulator-pack
+      handler: index.generateRegulatorPack
+    - key: action-pack-data
+      handler: index.getRegulatorPackData
+    - key: action-gate-policy
+      handler: index.getGatePolicy
+    - key: action-team-context
+      handler: index.getTeamContext
+    - key: action-request-approval
+      handler: index.requestApproval
+resources:
+  - key: dashboard
+    path: src/frontend/dashboard.jsx
+  - key: admin
+    path: src/frontend/admin.jsx
+  - key: issue
+    path: src/frontend/issue.jsx
+  - key: agent-resource
+    path: resources/agent
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - manage:jira-configuration
+    - manage:jira-project
+    - read:page:confluence
+    - write:page:confluence
+    - read:space:confluence
+    - write:confluence-space
+    - read:content.permission:confluence
+    - read:jira-user
+    - storage:app
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
+app:
+  rovo:
+    tag: mrgate
+    description: Model risk inventory, approval-gate reasons, policy and regulator pack for regulated models
+    keywords:
+      - model-risk
+      - approval-gate
+      - sr-11-7
+      - ai-governance
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/426a883d-ab2a-4a14-ab2d-d629e6ee0fc1

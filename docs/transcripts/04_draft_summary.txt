@@ -1,0 +1,33 @@
+Sent by user
+
+Draft a validation summary for the Swaption SABR Calibrator
+
+Sent by Rovo
+
+I have drafted the validation summary for Swaption SABR Calibrator v2 (https://one-atlas-otsx.atlassian.net/browse/MRM-15) based on the model dossier.
+
+Executive Summary
+
+The Swaption SABR Calibrator v2 is a Tier 2 pricing model used to calibrate smile parameters for the swaption volatility cube across USD, EUR, GBP, and JPY. The validation, completed on 2025-12-23, confirmed the model's conceptual soundness and implementation accuracy, with independent replication matching calibrated vols within 0.1 bp for 98% of grid points. All findings from the validation cycle, including documentation of beta parameters and JPY alert thresholds, have been remediated and verified. The model currently passes all approval gate requirements with no open findings or stale evidence.
+
+Assessment
+
+Conceptual Soundness
+The model employs a shifted SABR methodology per expiry-tenor point, utilizing a fixed beta by currency and Levenberg-Marquardt calibration to broker cubes. It includes a no-arbitrage check on implied density. The use of a shift parameter to handle low-strike behavior and parameter-space interpolation for illiquid long-tenor points are appropriate for the intended use in pricing vanilla and Bermudan swaptions.
+
+Data and Implementation
+The model utilizes broker swaption cubes for major currencies (USD, EUR, GBP, JPY) snapped at market close. Implementation testing by Independent Model Validation successfully replicated calibrated vols within a tight tolerance of 0.1 bp normal vol for the vast majority of the grid. Documentation gaps regarding currency-specific beta choices were identified and subsequently remediated with sensitivity analysis.
+
+Outcomes Analysis
+Outcomes analysis included density checks which confirmed no negative probabilities within the quoted strike range. Furthermore, Bermudan repricing tests against an alternative Hull-White calibration were found to be within acceptable tolerances, supporting the model's performance in its primary risk management application.
+
+Ongoing Monitoring
+The monitoring framework consists of a daily calibration error dashboard and monthly density checks for negative probabilities. A previously identified gap regarding the missing calibration error alert threshold for the JPY cube has been addressed and integrated into the monitoring dashboard.
+
+Recommendation
+
+Approve
+
+Would you like me to publish this summary to Confluence? (Note: The draft will be linked to the Jira issue and requires final sign-off by an independent validator).
+
+

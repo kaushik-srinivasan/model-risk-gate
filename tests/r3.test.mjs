@@ -1,0 +1,365 @@
+// Unit tests for round 3: configurable policy, AI governance rules, Teamwork Graph team
+// independence, framework mapping, regulator pack data (MCP tool) and the manifest's MCP module.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { assess, evaluateGate, evaluateIndependence, explainGate, independenceItems, sharedTeams, decideApproval } from '../src/lib/gate.js';
+import { DEFAULT_POLICY, RULES, describePolicyChange, levelFor, normalisePolicy, policyProblems, policySentences, policyTable, previewPolicy } from '../src/lib/policy.js';
+import { frameworksFor, RECORD_MAPPING } from '../src/lib/frameworks.js';
+import { describeTeamContext, parseTeams, snapshotIsFresh, teamsOf, userAri, withTeamContext } from '../src/lib/teamgraph.js';
+import { buildApprovalRecord, approvalCommentLines, decideApprovalRequest } from '../src/lib/approval.js';
+import { buildPackBody, buildPackData } from '../src/lib/pack.js';
+import { MODELS } from '../src/lib/seed-data.js';
+import { FIELDS, REQUIRED_FIELD_COUNT } from '../src/lib/config.js';
+
+const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+const finding = (key, severity, open = true) => ({ key, summary: `${severity} finding`, severity, status: open ? 'Open' : 'Closed', open, url: `https://x/browse/${key}` });
+const model = (over = {}) => ({
+  key: 'MRM-1', url: 'https://x/browse/MRM-1', name: 'Test model', tier: 'Tier 1', modelType: 'Pricing', status: 'In Validation',
+  validationDue: '2099-01-01', lastValidated: daysAgo(100),
+  evidenceUrl: 'https://x.atlassian.net/wiki/spaces/MRM/pages/1/Validation+Report', documentationUrl: 'https://x.atlassian.net/wiki/spaces/MRM/pages/2',
+  ownerAccountId: 'owner-1', findings: [], ...over,
+});
+const codes = (list) => list.map((b) => b.code);
+const validator = (over = {}) => ({ accountId: 'val-1', isValidator: true, isApp: false, ...over });
+const policy = (rules = {}, ages) => normalisePolicy({ rules: { ...DEFAULT_POLICY.rules, ...rules }, evidenceMaxAgeDays: ages || DEFAULT_POLICY.evidenceMaxAgeDays });
+const T = (id, name) => ({ id, name: name || id });
+
+// ---- policy as data ---------------------------------------------------------
+test('the shipped policy reproduces the original gate: High finding and missing evidence block, the rest warn', () => {
+  const g = evaluateGate(model({ findings: [finding('MRM-2', 'High'), finding('MRM-3', 'Medium')], evidenceUrl: null, documentationUrl: null }));
+  assert.deepEqual(codes(g.blockers), ['OPEN_HIGH_FINDINGS', 'MISSING_EVIDENCE']);
+  assert.deepEqual(codes(g.warnings), ['MISSING_DOCUMENTATION', 'OPEN_MEDIUM_FINDINGS']);
+});
+
+test('normalisePolicy repairs junk: unknown rules dropped, illegal levels fall back, ages clamped', () => {
+  const p = normalisePolicy({ rules: { OPEN_HIGH_FINDINGS: 'off', EVIDENCE_IS_DRAFT: 'warn', NOPE: 'block', STALE_EVIDENCE: 'block' }, evidenceMaxAgeDays: { 'Tier 1': 1, 'Tier 2': 'abc', 'Tier 3': 99999 } });
+  assert.equal(p.rules.OPEN_HIGH_FINDINGS, 'block'); // "off" is not allowed for this rule
+  assert.equal(p.rules.EVIDENCE_IS_DRAFT, 'block'); // locked
+  assert.equal(p.rules.NOPE, undefined);
+  assert.equal(p.rules.STALE_EVIDENCE, 'block');
+  assert.deepEqual(p.evidenceMaxAgeDays, { 'Tier 1': 30, 'Tier 2': 548, 'Tier 3': 3650 });
+  assert.deepEqual(normalisePolicy(null).rules, DEFAULT_POLICY.rules);
+});
+
+test('policyProblems reports what an admin typed wrong instead of silently repairing it', () => {
+  assert.deepEqual(policyProblems({ rules: DEFAULT_POLICY.rules, evidenceMaxAgeDays: DEFAULT_POLICY.evidenceMaxAgeDays }), []);
+  assert.match(policyProblems({ rules: {}, evidenceMaxAgeDays: { 'Tier 1': '', 'Tier 2': 548, 'Tier 3': 730 } })[0], /Tier 1/);
+  assert.match(policyProblems({ rules: { EVIDENCE_IS_DRAFT: 'off' }, evidenceMaxAgeDays: DEFAULT_POLICY.evidenceMaxAgeDays })[0], /cannot be set/);
+  assert.match(policyProblems({ rules: {}, evidenceMaxAgeDays: { 'Tier 1': 800, 'Tier 2': 548, 'Tier 3': 730 } })[0], /more material tier/i);
+});
+
+test('every rule has a default among its allowed levels and a framework mapping', () => {
+  for (const r of RULES) {
+    assert.ok(r.allowed.includes(r.default), r.code);
+    const f = frameworksFor(r.code);
+    assert.ok(f && f.sr117 && f.euAiAct && f.iso42001, `mapping for ${r.code}`);
+  }
+  assert.ok(frameworksFor('APPROVER_WAS_OWNER'));
+  assert.equal(frameworksFor('NOPE'), null);
+  assert.ok(RECORD_MAPPING.length >= 3);
+});
+
+test('an admin can make stale evidence a blocker, and "block Tier 1" only blocks Tier 1', () => {
+  const stale = { lastValidated: daysAgo(400) };
+  assert.equal(evaluateGate(model(stale)).ok, true);
+  assert.deepEqual(codes(evaluateGate(model(stale), undefined, policy({ STALE_EVIDENCE: 'block' })).blockers), ['STALE_EVIDENCE']);
+  const t1only = policy({ MISSING_DOCUMENTATION: 'block-tier1' });
+  assert.equal(levelFor(t1only, 'MISSING_DOCUMENTATION', 'Tier 1'), 'block');
+  assert.equal(levelFor(t1only, 'MISSING_DOCUMENTATION', 'Tier 2'), 'warn');
+  assert.equal(evaluateGate(model({ documentationUrl: null }), undefined, t1only).ok, false);
+  assert.equal(evaluateGate(model({ documentationUrl: null, tier: 'Tier 2' }), undefined, t1only).ok, true);
+});
+
+test('a rule switched off disappears; the evidence age limit follows the policy', () => {
+  const off = policy({ OPEN_MEDIUM_FINDINGS: 'off' });
+  assert.deepEqual(evaluateGate(model({ findings: [finding('MRM-3', 'Medium')] }), undefined, off).warnings, []);
+  const strict = policy({}, { 'Tier 1': 90, 'Tier 2': 548, 'Tier 3': 730 });
+  const a = assess(model(), undefined, strict);
+  assert.equal(a.evidenceMaxAgeDays, 90);
+  assert.equal(a.flags.staleEvidence, true);
+  assert.equal(a.policy, strict); // the model carries the policy it was assessed under
+  assert.deepEqual(codes(evaluateGate(a).warnings), ['STALE_EVIDENCE']); // ...and later gate calls use it
+});
+
+test('independence levels are policy-driven: owner block can be relaxed to a warning, role check can be switched off', () => {
+  const owner = { accountId: 'owner-1', isValidator: true, isApp: false };
+  assert.deepEqual(codes(evaluateIndependence(model(), owner)), ['APPROVER_IS_OWNER']);
+  const relaxed = policy({ APPROVER_IS_OWNER: 'warn', NOT_A_VALIDATOR: 'off' });
+  assert.deepEqual(evaluateIndependence(model(), owner, relaxed), []);
+  const g = evaluateGate(model(), owner, relaxed);
+  assert.equal(g.ok, true);
+  assert.match(g.warnings[0].message, /^Independence: the approver is the model owner/);
+  assert.deepEqual(evaluateIndependence(model(), { accountId: 'x', isValidator: false, isApp: false }, relaxed), []);
+  // the owner-history aliases follow the owner rule
+  assert.equal(levelFor(relaxed, 'APPROVER_WAS_OWNER', 'Tier 1'), 'warn');
+  assert.equal(levelFor(relaxed, 'OWNER_CHANGED_BY_APPROVER', 'Tier 1'), 'warn');
+});
+
+test('describePolicyChange, policyTable, policySentences and previewPolicy describe a change truthfully', () => {
+  const next = policy({ STALE_EVIDENCE: 'block' }, { 'Tier 1': 180, 'Tier 2': 548, 'Tier 3': 730 });
+  const changes = describePolicyChange(DEFAULT_POLICY, next);
+  assert.equal(changes.length, 2);
+  assert.match(changes[0], /Warn only -> Block approval/);
+  assert.match(changes[1], /365 -> 180 days/);
+  assert.deepEqual(describePolicyChange(DEFAULT_POLICY, DEFAULT_POLICY), []);
+  const row = policyTable(next).find((r) => r.code === 'STALE_EVIDENCE');
+  assert.equal(row.isDefault, false);
+  assert.equal(row.levelLabel, 'Block approval');
+  assert.ok(policyTable(next).find((r) => r.code === 'EVIDENCE_IS_DRAFT').locked);
+  assert.match(policySentences(next).join(' '), /180 days \(Tier 1\)/);
+  assert.match(policySentences(DEFAULT_POLICY).join(' '), /has not been edited/);
+  const models = [assess(model({ key: 'MRM-1', lastValidated: daysAgo(200) })), assess(model({ key: 'MRM-2', lastValidated: daysAgo(10) })), assess(model({ key: 'MRM-3', status: 'Approved', lastValidated: daysAgo(300) }))];
+  const pv = previewPolicy(models, DEFAULT_POLICY, next, (m, p) => assess(m, undefined, p).gate);
+  assert.equal(pv.inValidation, 2);
+  assert.equal(pv.newlyBlocked, 1);
+  assert.equal(pv.changed[0].key, 'MRM-1');
+  assert.equal(pv.changed[0].after, 'blocked');
+});
+
+// ---- AI governance ----------------------------------------------------------
+const ai = (over = {}) => model({ modelType: 'AI / ML', ...over });
+
+test('an AI model with no risk class is refused; a classified limited-risk one passes', () => {
+  assert.deepEqual(codes(evaluateGate(ai()).blockers), ['AI_RISK_UNCLASSIFIED']);
+  assert.equal(evaluateGate(ai({ aiRiskClass: 'Limited risk' })).ok, true);
+  assert.equal(evaluateGate(model()).ok, true); // not an AI model: the AI rules do not apply
+});
+
+test('a high-risk AI model needs an impact assessment and technical documentation', () => {
+  const g = evaluateGate(ai({ aiRiskClass: 'High-risk', documentationUrl: null }));
+  assert.deepEqual(codes(g.blockers), ['AI_MISSING_IMPACT_ASSESSMENT', 'AI_MISSING_TECH_DOC']);
+  assert.ok(!codes(g.warnings).includes('MISSING_DOCUMENTATION')); // not reported twice
+  assert.equal(evaluateGate(ai({ aiRiskClass: 'High-risk', aiImpactAssessmentUrl: 'https://x/wiki/pages/9' })).ok, true);
+});
+
+test('a prohibited practice is refused, and any model given an AI risk class is governed as AI', () => {
+  assert.deepEqual(codes(evaluateGate(ai({ aiRiskClass: 'Prohibited practice' })).blockers), ['AI_PROHIBITED']);
+  const scorecard = model({ modelType: 'Credit Risk', aiRiskClass: 'High-risk' });
+  assert.equal(assess(scorecard).isAi, true);
+  assert.deepEqual(codes(evaluateGate(scorecard).blockers), ['AI_MISSING_IMPACT_ASSESSMENT']);
+});
+
+test('AI refusals explain themselves and the validator message names the field', () => {
+  const m = assess(ai({ aiRiskClass: 'High-risk' }));
+  const x = explainGate(m, m.gate);
+  assert.match(x.plainEnglish, /impact assessment/);
+  assert.equal(x.sources[0].label, 'MRM-1 AI Impact Assessment field');
+  const d = decideApproval('Model', m, validator());
+  assert.equal(d.result, false);
+  assert.match(d.errorMessage, /impact assessment/);
+});
+
+test('AI rules can be relaxed by policy', () => {
+  const p = policy({ AI_RISK_UNCLASSIFIED: 'warn', AI_MISSING_IMPACT_ASSESSMENT: 'off' });
+  assert.equal(evaluateGate(ai(), undefined, p).ok, true);
+  assert.deepEqual(codes(evaluateGate(ai(), undefined, p).warnings), ['AI_RISK_UNCLASSIFIED']);
+  assert.equal(evaluateGate(ai({ aiRiskClass: 'High-risk' }), undefined, p).ok, true);
+});
+
+test('seed data: three AI models are classified, and "draft" never appears in a model name (it would look like an agent draft)', () => {
+  const classified = MODELS.filter((m) => m.aiClass);
+  assert.equal(classified.length, 3);
+  assert.equal(MODELS.length, 20);
+  for (const m of MODELS) assert.ok(!/draft/i.test(m.name), m.name);
+  // a seeded Approved high-risk AI model must be able to pass the real gate
+  for (const m of classified.filter((x) => x.status === 'Approved' && x.aiClass === 'High-risk')) assert.ok(m.aiAssessment && m.doc && m.evidence === true, m.name);
+});
+
+test('the AI fields are optional, so a site set up before they existed still counts as configured', () => {
+  assert.equal(FIELDS.aiRiskClass.optional, true);
+  assert.equal(FIELDS.aiImpactAssessment.optional, true);
+  assert.equal(REQUIRED_FIELD_COUNT, Object.keys(FIELDS).length - 2);
+});
+
+// ---- Teamwork Graph: team independence ---------------------------------------
+test('parseTeams reads the curated query response, de-duplicates and sorts; errors without data throw', () => {
+  const res = { data: { atlassianUserInTeams: { edges: [{ node: { __typename: 'AtlassianTeam', id: 't2', displayName: 'Quant' } }, { node: { id: 't1', displayName: 'Audit' } }, { node: { id: 't2', displayName: 'Quant' } }, { node: null }] } } };
+  assert.deepEqual(parseTeams(res), [T('t1', 'Audit'), T('t2', 'Quant')]);
+  assert.deepEqual(parseTeams({ data: { atlassianUserInTeams: { edges: [] } } }), []);
+  assert.throws(() => parseTeams({ data: { atlassianUserInTeams: null }, errors: [{ message: 'no scope' }] }), /no scope/);
+  assert.equal(userAri('712020:abc'), 'ari:cloud:identity::user/712020:abc');
+});
+
+test('a shared team is a refusal under the shipped policy and a warning when the admin relaxes it', () => {
+  const m = model({ ownerTeams: [T('t1', 'Quant Dev'), T('t9')] });
+  const sameTeam = validator({ teams: [T('t1', 'Quant Dev')] });
+  assert.deepEqual(sharedTeams(sameTeam.teams, m.ownerTeams), [T('t1', 'Quant Dev')]);
+  assert.equal(DEFAULT_POLICY.rules.SHARED_TEAM, 'block');
+  const warn = evaluateGate(m, sameTeam, policy({ SHARED_TEAM: 'warn' }));
+  assert.equal(warn.ok, true);
+  assert.match(warn.warnings.find((w) => w.code === 'SHARED_TEAM').message, /Quant Dev/);
+  const block = evaluateGate(m, sameTeam);
+  assert.deepEqual(codes(block.blockers), ['SHARED_TEAM']);
+  assert.match(block.blockers[0].message, /same Atlassian team \(Quant Dev\)/);
+  assert.match(explainGate(m, block).why, /organisationally independent/);
+  assert.equal(evaluateGate(m, validator({ teams: [T('t2', 'Validation')] }), policy({ SHARED_TEAM: 'block' })).ok, true);
+  assert.deepEqual(evaluateGate(m, sameTeam, policy({ SHARED_TEAM: 'off' })).warnings, []);
+});
+
+test('with the strict level, not knowing the teams is a refusal (fail closed); otherwise it is silent', () => {
+  const strict = policy({ SHARED_TEAM: 'block-strict' });
+  assert.equal(levelFor(strict, 'SHARED_TEAM', 'Tier 2'), 'block');
+  assert.deepEqual(codes(evaluateGate(model(), validator(), strict).blockers), ['TEAM_CONTEXT_UNAVAILABLE']); // graph not read
+  assert.deepEqual(codes(evaluateGate(model({ ownerTeams: [] }), validator({ teams: [T('t2')] }), strict).blockers), ['TEAM_CONTEXT_UNAVAILABLE']); // owner in no team
+  assert.equal(evaluateGate(model(), validator()).ok, true); // shipped policy: refuses a KNOWN shared team only; no team data, no finding
+  assert.deepEqual(codes(evaluateGate(model({ ownerTeams: [T('t1')] }), validator({ teams: [T('t1')] }), strict).blockers), ['SHARED_TEAM']);
+  // no owner user, or the app seeding demo data: the rule does not apply
+  assert.equal(evaluateGate(model({ ownerAccountId: null }), validator(), strict).ok, true);
+  assert.deepEqual(independenceItems(model(), { accountId: 'app', isApp: true }, strict), []);
+});
+
+test('teamsOf reads the graph live, stores a snapshot, and falls back to a fresh snapshot only', async () => {
+  const store = {};
+  const live = {
+    graph: async (q, v, as) => {
+      live.calls.push({ userId: v.userId, as });
+      return { data: { atlassianUserInTeams: { edges: [{ node: { id: 't1', displayName: 'Validation' } }] } } };
+    },
+    calls: [],
+    getTeamSnapshot: async (id) => store[id],
+    setTeamSnapshot: async (id, s) => { store[id] = s; },
+  };
+  const a = await teamsOf(live, 'u1', { as: 'u1' });
+  assert.equal(a.source, 'live');
+  assert.deepEqual(a.teams, [T('t1', 'Validation')]);
+  assert.deepEqual(live.calls[0], { userId: 'ari:cloud:identity::user/u1', as: 'u1' });
+  assert.ok(snapshotIsFresh(store.u1));
+  // graph down: the snapshot answers
+  const down = { ...live, graph: async () => { throw new Error('consent required'); } };
+  assert.equal((await teamsOf(down, 'u1')).source, 'snapshot');
+  // stale snapshot or none: unavailable, with the reason
+  store.u1.at = new Date(Date.now() - 40 * 86400000).toISOString();
+  const none = await teamsOf(down, 'u1');
+  assert.equal(none.teams, null);
+  assert.equal(none.source, 'unavailable');
+  assert.match(none.error, /consent required/);
+  assert.equal((await teamsOf({}, 'u1')).source, 'unavailable'); // script client without a graph
+  assert.equal(snapshotIsFresh({ teams: [], at: 'garbage' }), false);
+});
+
+test('withTeamContext feeds the gate and describes the result for people', async () => {
+  const teams = { 'val-1': [T('t2', 'Model Validation')], 'owner-1': [T('t1', 'Quant Dev')] };
+  const client = { graph: async (q, v) => ({ data: { atlassianUserInTeams: { edges: (teams[v.userId.split('/').pop()] || []).map((t) => ({ node: { id: t.id, displayName: t.name } })) } } }), getTeamSnapshot: async () => null, setTeamSnapshot: async () => {} };
+  const ok = await withTeamContext(client, model(), validator());
+  assert.equal(ok.teamContext.status, 'independent');
+  assert.match(ok.teamContext.text, /different teams/);
+  assert.equal(evaluateGate(ok.model, ok.actor, policy({ SHARED_TEAM: 'block' })).ok, true);
+  teams['val-1'] = [T('t1', 'Quant Dev')];
+  const shared = await withTeamContext(client, model(), validator());
+  assert.equal(shared.teamContext.status, 'shared');
+  assert.deepEqual(codes(evaluateGate(shared.model, shared.actor, policy({ SHARED_TEAM: 'block' })).blockers), ['SHARED_TEAM']);
+  // the owner approving: no team comparison at all (the owner rule already covers it)
+  const self = await withTeamContext(client, model(), validator({ accountId: 'owner-1' }));
+  assert.equal(self.teamContext.status, 'no-owner');
+  assert.equal(describeTeamContext({ teams: [], source: 'live' }, { teams: [T('t1')], source: 'live' }, true).status, 'no-teams');
+  assert.equal(describeTeamContext({ teams: null }, { teams: null }, true).status, 'unknown');
+});
+
+test('the approval record keeps the team context, policy version and AI class seen at approval', async () => {
+  const m = assess(ai({ aiRiskClass: 'High-risk', aiImpactAssessmentUrl: 'https://x/wiki/pages/9', ownerTeams: [T('t1', 'Quant Dev')] }), undefined, policy({ SHARED_TEAM: 'block' }));
+  const actor = validator({ teams: [T('t2', 'Model Validation')] });
+  const ctx = describeTeamContext({ teams: actor.teams, source: 'live' }, { teams: m.ownerTeams, source: 'live' }, true);
+  const rec = buildApprovalRecord(m, actor, 'Val', '2026-12-01T10:00:00Z', ctx);
+  assert.equal(rec.gate.ok, true);
+  assert.deepEqual(rec.teams, { status: 'independent', approver: ['Model Validation'], owner: ['Quant Dev'], shared: [] });
+  assert.deepEqual(rec.ai, { riskClass: 'High-risk', impactAssessmentUrl: 'https://x/wiki/pages/9' });
+  const text = approvalCommentLines(rec).join(' ');
+  assert.match(text, /Team independence \(Teamwork Graph\): approver in Model Validation; owner in Quant Dev/);
+  assert.match(text, /AI governance: risk class High-risk; impact assessment linked/);
+  assert.equal(buildApprovalRecord(assess(model()), validator(), 'Val', '2026-12-01T10:00:00Z').teams, null);
+});
+
+// ---- regulator pack: page + data (MCP tool) ------------------------------------
+test('the regulator pack shows the policy in force, the AI models and the control mapping', () => {
+  const p = policy({ STALE_EVIDENCE: 'block' });
+  const models = [assess(model(), undefined, p), assess(ai({ key: 'MRM-2', url: 'https://x/browse/MRM-2', name: 'Credit ML', aiRiskClass: 'High-risk' }), undefined, p)];
+  const html = buildPackBody({ models, generatedAt: '2026-12-01T10:00:00Z', policy: p });
+  assert.match(html, /AI \/ ML models/);
+  assert.match(html, /Control mapping/);
+  assert.match(html, /Art\. 27 fundamental rights impact assessment/);
+  assert.match(html, /validation older than the tier limit/);
+  assert.doesNotMatch(html, /undefined/);
+  const data = buildPackData({ models, generatedAt: '2026-12-01T10:00:00Z', elapsedSeconds: 1.234, policy: p });
+  assert.equal(data.summary.models, 2);
+  assert.equal(data.summary.aiModels.highRisk, 1);
+  assert.equal(data.inventory.find((m) => m.key === 'MRM-2').aiRiskClass, 'High-risk');
+  assert.equal(data.approvalGate.find((m) => m.key === 'MRM-2').decision, 'blocked');
+  assert.equal(data.assembledFrom.elapsedSeconds, 1.2);
+  assert.ok(JSON.stringify(data).length < 20000);
+  assert.doesNotMatch(JSON.stringify(data), /"policy":\{"version":0,"updatedAt"/); // per-model policy objects are not leaked into the pack
+});
+
+// ---- manifest: MCP server -------------------------------------------------------
+test('the rovo:mcp module exposes only read-only (GET) actions that exist, within Atlassian limits', () => {
+  const y = readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8');
+  const at0 = (heading) => y.search(new RegExp(`^  ${heading}:\\r?$`, 'm'));
+  const mcp = y.slice(at0('rovo:mcp'), at0('action'));
+  const name = /name: (.+)/.exec(mcp)[1].trim();
+  assert.ok(name.length <= 30, 'MCP server name is at most 30 characters');
+  const tools = [...mcp.matchAll(/^\s{8}- ([a-z-]+)$/gm)].map((m) => m[1]);
+  assert.ok(tools.length >= 5 && tools.length <= 50);
+  const actions = y.slice(at0('action'), at0('function'));
+  for (const t of tools) {
+    assert.ok(t.length < 64);
+    const at = actions.indexOf(`    - key: ${t}\n`);
+    assert.ok(at >= 0, `action ${t} exists`);
+    const verb = /actionVerb: (\w+)/.exec(actions.slice(at))[1];
+    // Exactly one tool writes, and it is the one that goes through the gate first.
+    assert.equal(verb, t === 'request-approval' ? 'CREATE' : 'GET', `${t} must be read-only`);
+  }
+  assert.ok(tools.includes('request-approval'));
+  for (const writer of ['publish-validation-summary', 'generate-regulator-pack']) assert.ok(!tools.includes(writer), `${writer} is not exposed over MCP`);
+  // app.rovo metadata (required for rovo:mcp from 2027-01-05)
+  const tag = /rovo:\n\s+tag: (\S+)/.exec(y)[1];
+  assert.ok(tag.length <= 8);
+  assert.ok(/description: (.+)/.exec(y.slice(y.indexOf('  rovo:\n    tag')))[1].length <= 100);
+  assert.match(y, /read:graph:user:atlassian/);
+  assert.match(y, /read:graph:team:atlassian/);
+});
+
+// ---- request-approval: the one write tool, governed by the gate -------------------------------
+test('request-approval writes nothing when the gate refuses, and returns the reason and sources', () => {
+  const m = assess(model({ findings: [finding('MRM-2', 'High')] }));
+  const gate = evaluateGate(m, validator({ teams: [] }), policy({ SHARED_TEAM: 'warn' }));
+  const d = decideApprovalRequest(m, gate, explainGate(m, gate), { canComment: true, requesterName: 'Val' });
+  assert.equal(d.requested, false);
+  assert.equal(d.refused, true);
+  assert.equal(d.written, false);
+  assert.equal(d.comment, undefined);
+  assert.deepEqual(d.blockers, ['1 open High-severity finding (MRM-2)']);
+  assert.match(d.reason, /cannot be approved because/);
+  assert.equal(d.sources[0].ref, 'MRM-2');
+});
+
+test('request-approval is refused for the model owner, for a shared team, and for a model that is not in validation', () => {
+  const relaxed = policy({ SHARED_TEAM: 'warn' });
+  const m = assess(model(), undefined, relaxed);
+  const owner = { accountId: 'owner-1', isValidator: true, isApp: false };
+  const g1 = evaluateGate(m, owner);
+  assert.equal(decideApprovalRequest(m, g1, explainGate(m, g1), { canComment: true, requesterName: 'Owner' }).refused, true);
+  const strict = assess(model({ ownerTeams: [T('t1', 'Quant Dev')] }));
+  const g2 = evaluateGate(strict, validator({ teams: [T('t1', 'Quant Dev')] }));
+  const d2 = decideApprovalRequest(strict, g2, explainGate(strict, g2), { canComment: true, requesterName: 'Val' });
+  assert.equal(d2.refused, true);
+  assert.match(d2.blockers[0], /same Atlassian team/);
+  const approved = assess(model({ status: 'Approved' }), undefined, relaxed);
+  const g3 = evaluateGate(approved, validator());
+  assert.match(decideApprovalRequest(approved, g3, explainGate(approved, g3), { canComment: true, requesterName: 'Val' }).reason, /only be requested for a model that is In Validation/);
+});
+
+test('request-approval records a request (never an approval) when the gate passes, and needs comment permission', () => {
+  const m = assess(model({ findings: [finding('MRM-3', 'Medium')] }), undefined, policy({ SHARED_TEAM: 'warn' }));
+  const gate = evaluateGate(m, validator());
+  const x = explainGate(m, gate);
+  const ok = decideApprovalRequest(m, gate, x, { canComment: true, requesterName: 'Val', note: '  ready   for\nsign-off ' });
+  assert.equal(ok.requested, true);
+  assert.equal(ok.refused, false);
+  assert.match(ok.comment[0], /Approval requested by Val/);
+  assert.match(ok.comment[1], /PASS, with 1 warning/);
+  assert.equal(ok.comment[2], 'Note: ready for sign-off');
+  assert.match(ok.comment[3], /not approved until an independent validator uses the Approve transition/);
+  const no = decideApprovalRequest(m, gate, x, { canComment: false, requesterName: 'Val' });
+  assert.equal(no.requested, false);
+  assert.equal(no.written, false);
+});

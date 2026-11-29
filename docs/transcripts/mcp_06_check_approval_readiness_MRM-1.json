@@ -1,0 +1,130 @@
+{
+  "key": "MRM-1",
+  "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-1",
+  "name": "EM FX Vol Surface v3",
+  "tier": "Tier 1",
+  "status": "In Validation",
+  "canBeApproved": false,
+  "blockers": [
+    "1 open High-severity finding (MRM-2)"
+  ],
+  "warnings": [
+    "Validation evidence is stale: last validated 377 days ago, policy maximum for Tier 1 is 365 days",
+    "1 open Medium-severity finding(s) (MRM-3)"
+  ],
+  "openFindings": [
+    {
+      "key": "MRM-2",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-2",
+      "created": "2026-11-29T01:11:55.862-0500",
+      "summary": "Wing extrapolation produces calendar arbitrage in illiquid tenors (TRY, ZAR, EGP)",
+      "severity": "High",
+      "status": "Open",
+      "open": true
+    },
+    {
+      "key": "MRM-3",
+      "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-3",
+      "created": "2026-11-29T01:11:57.059-0500",
+      "summary": "Stale-quote filter threshold is not documented or back-tested",
+      "severity": "Medium",
+      "status": "In Remediation",
+      "open": true
+    }
+  ],
+  "independence": {
+    "youCouldApprove": true,
+    "reasons": [],
+    "warnings": [],
+    "teamContext": {
+      "status": "no-owner",
+      "summary": "The model has no owner set as a Jira user, so there is no owner team to compare with.",
+      "yourTeams": [
+        "AWS Support",
+        "Front End Wizards",
+        "Legal",
+        "Marketing",
+        "Mobile Backend",
+        "Mobile Dev",
+        "Model Validation",
+        "Network Support",
+        "People Services",
+        "Platform Dev",
+        "Platform Engineering",
+        "Platform Support",
+        "Product Team",
+        "Retail Credit Modelling",
+        "Sales",
+        "Systems Engineering",
+        "Team Atlas",
+        "Team Echo",
+        "Team Nova",
+        "Team Orbit",
+        "Team Pulse",
+        "Team Vault"
+      ],
+      "sharedTeams": [],
+      "source": "Atlassian Teamwork Graph"
+    },
+    "rule": "Approval must be made by an independent validator: someone in the \"Model Validators\" project role who is not the model's owner. Team membership from Atlassian Teamwork Graph is checked too: sharing a team with the owner is a warning or a refusal, depending on the site's policy. The Jira workflow enforces this."
+  },
+  "explanation": {
+    "plainEnglish": "MRM-1 cannot be approved because an unresolved High-severity finding is a known material weakness, so the model must not go into use.",
+    "items": [
+      {
+        "level": "blocker",
+        "what": "1 open High-severity finding (MRM-2)",
+        "why": "an unresolved High-severity finding is a known material weakness, so the model must not go into use",
+        "sources": [
+          {
+            "kind": "finding",
+            "ref": "MRM-2",
+            "label": "MRM-2 \"Wing extrapolation produces calendar arbitrage in illiquid…\"",
+            "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-2"
+          }
+        ]
+      },
+      {
+        "level": "warning",
+        "what": "Validation evidence is stale: last validated 377 days ago, policy maximum for Tier 1 is 365 days",
+        "why": "evidence older than the tier limit may no longer describe the model in use",
+        "sources": [
+          {
+            "kind": "evidence",
+            "ref": "the validation report of MRM-1",
+            "label": "Validation report of MRM-1",
+            "url": "https://one-atlas-otsx.atlassian.net/wiki/spaces/MRM/pages/3016532/Validation+Report+-+EM+FX+Vol+Surface+v3"
+          },
+          {
+            "kind": "model",
+            "ref": "the Last Validated field of MRM-1",
+            "label": "MRM-1 Last Validated field",
+            "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-1"
+          }
+        ]
+      },
+      {
+        "level": "warning",
+        "what": "1 open Medium-severity finding(s) (MRM-3)",
+        "why": "open Medium-severity findings should be tracked to closure",
+        "sources": [
+          {
+            "kind": "finding",
+            "ref": "MRM-3",
+            "label": "MRM-3 \"Stale-quote filter threshold is not documented or back-tested\"",
+            "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-3"
+          }
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "kind": "finding",
+        "ref": "MRM-2",
+        "label": "MRM-2 \"Wing extrapolation produces calendar arbitrage in illiquid…\"",
+        "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-2"
+      }
+    ]
+  },
+  "note": "This is the same rule the Jira workflow validator enforces on the \"Approve\" transition."
+}

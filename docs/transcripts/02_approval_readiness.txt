@@ -1,0 +1,19 @@
+Sent by user
+
+Can the EM FX Vol Surface model be approved? What is blocking it?
+
+Sent by Rovo
+
+No, the EM FX Vol Surface v3 (https://one-atlas-otsx.atlassian.net/browse/MRM-1) cannot be approved at this time.
+
+The following blocker is preventing approval:
+
+1 open High-severity finding: https://one-atlas-otsx.atlassian.net/browse/MRM-2 - Wing extrapolation produces calendar arbitrage in illiquid tenors (TRY, ZAR, EGP).
+
+Additionally, there are warnings that should be addressed:
+
+Stale Validation Evidence: The last validation was 378 days ago, which exceeds the 365-day policy maximum for Tier 1 models.
+
+Open Medium-severity finding: https://one-atlas-otsx.atlassian.net/browse/MRM-3 - Stale-quote filter threshold is not documented or back-tested.
+
+

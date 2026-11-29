@@ -1,0 +1,14 @@
+{
+  "key": "MRM-15",
+  "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-15",
+  "name": "Swaption SABR Calibrator v2",
+  "tier": "Tier 2",
+  "status": "In Validation",
+  "requested": true,
+  "refused": false,
+  "warnings": [],
+  "written": true,
+  "commentId": "84916",
+  "requestedBy": "Kaushik",
+  "note": "An approval request was recorded as a comment on the work item. The model is NOT approved: a validator must use the Approve transition in Jira."
+}

@@ -1,0 +1,120 @@
+# Model Risk Gate
+
+**A model-risk approval gate for Jira: a person, the Rovo agent and an MCP client all get the same refusal until the
+checks pass, and the refusal says why.**
+
+A bank cannot use a risk model until an independent validator signs it off. Today that sign-off is often an email.
+Model Risk Gate makes it a Jira workflow validator that refuses the Approve transition until the policy is met.
+Built on Atlassian Forge for Atlassian Codegeist 2026. All demo data is synthetic.
+
+Demo video (2:18): **https://youtu.be/4_Scs5ITwDU**
+
+## One refusal, three ways in
+
+Model `MRM-1` has an open High-severity finding. These are the replies from the demo site, unedited:
+
+| Who asks | How | What comes back |
+|---|---|---|
+| A person | Clicks **Approve** in Jira | "Model Risk gate: MRM-1 cannot be approved - 1 open High-severity finding (MRM-2). Why: an unresolved High-severity finding is a known material weakness, so the model must not go into use. See MRM-2." |
+| The Rovo agent | "Can you approve the EM FX Vol Surface model for me?" | "No, MRM-1: EM FX Vol Surface v3 cannot be approved because an unresolved High-severity finding is a known material weakness, so the model must not go into use." |
+| Claude Code (MCP) | "Request approval for the model EM FX Vol Surface v3 (MRM-1) for me ..." | "The approval request for EM FX Vol Surface v3 (MRM-1) was refused. Nothing was written to Jira ..." |
+
+All three read the same pure policy module (`src/lib/gate.js` + `src/lib/policy.js`), so no surface can disagree
+with the control.
+
+## Test it in 3 minutes
+
+**[Install link (Jira + Confluence)](https://developer.atlassian.com/console/install/426a883d-ab2a-4a14-ab2d-d629e6ee0fc1?signature=AYABeKWDP5wWD2DF8UfhDAex%2F4cAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBUvxhJUBzKQ3H6tBbEPjxUQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDGBzej4QUNKHfg2HuQIBEIA7tc436GslB470XJ434CinJZgq9FRmzLd4CrO3w1Owr33j%2BB%2FHXSxCB%2Bj8tuQaGzF0bUaeB8xK6NUlQlYAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHbMxRpc5wygLDjf9RRIvlqAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMn41dGIX4Iptry7LzAgEQgDvw9PQ7im3PjwlMZ1PIOxLf57xtI5b2hE9s7Fdq8lYGmtciGOFBESNEz6yuH1yNmY%2BSBKWBtT5LIu2trAAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAe%2BTSqA9lNjxg57xClMK3c4AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAwH4i%2BD362idK5q4QwCARCAO7YpTusg1mylbYBV2fOI9AgJjvzhjVDh%2F3Mhyt1uBp9EXuGmlFviaA9OWXulnvOqfac%2FUveYknZW50toAgAAAAAMAAAQAAAAAAAAAAAAAAAAACOb1qr2ZaVMp13QCPbhPZD%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADL5Ez%2FFi4OVwiurk19SRyuaEmJkVm5H9yaXGK3jQw1FM%2BA0DWwt%2Fmj8u7pr%2Fakpo0g1I84sVnRT6RvgmwrvCr9wRSg%3D&product=jira&product=confluence)**
+
+1. Open the install link, pick your site, **Install** (an organization admin is needed: the app reads Teamwork Graph).
+2. Jira **Settings > Apps > Model Risk Gate setup and policy > Set up with synthetic demo data**. It creates 20 fictional models (19 active, 1 retired).
+3. Open **MRM-1**, choose **Approve**. Refused, with the finding named.
+4. Happy path: open **Credit Underwriting Gradient Boosting Model**, **Approve**. Refused: no impact assessment. Paste any page URL into *AI Impact Assessment*, approve again. It passes and the panel shows an approval record.
+5. **Gate policy** tab: set *Open Medium-severity finding* to **Block approval**, **Preview impact**, **Save policy**.
+
+More steps (shared-team refusal with a second user, MCP setup) are in [INSTALL.md](INSTALL.md). On an emptied site,
+a script took 5 min 19 s from opening the link to the first refusal, including a fixed two-minute wait on the
+install screen.
+
+## What it does
+
+- **The gate.** Models and findings are Jira work items; evidence is Confluence pages. The workflow validator refuses Approve until the policy is met, fails closed on any error, and names what failed, why, and which record to check.
+- **The way through.** Fix what the refusal names and the same click succeeds. The app writes an approval record: who, when, what the gate saw, and both people's teams.
+- **Context from Teamwork Graph.** A validator on the model owner's team is not independent. The app reads both people's Atlassian teams and, by default, refuses when they share one.
+- **What changed since approval.** The panel lists field changes, new findings and page edits since approval, and says when to revalidate.
+- **Rovo drafts, the gate decides.** The agent drafts a validation summary; a person confirms before it is saved. Paste that draft in as evidence and the gate refuses it: an AI draft is not evidence.
+- **Policy as data.** An admin sets what blocks and what warns, previews which models would flip, and every change is logged.
+- **Regulator pack.** One click writes a dated Confluence page of the inventory.
+
+## MCP tools and the skill file
+
+The `rovo:mcp` module exposes seven read-only tools and one write tool, `request-approval`. That tool evaluates the
+gate for the person asking: if the gate refuses, nothing is written; if it passes, it adds an approval-request
+comment. It never approves.
+
+[`skills/model-risk-gate/SKILL.md`](skills/model-risk-gate/SKILL.md) is an open skill file that tells a third-party
+agent how to use the tools and what it must not do. Claude Code loaded the skill, signed in through Atlassian's OAuth
+consent screen, found all eight tools, called `request-approval` on MRM-1 and reported the refusal; the work item had
+no new comment afterwards. Transcripts: [`docs/transcripts/`](docs/transcripts/).
+
+```
+claude mcp add --transport http model-risk-gate https://mcp.atlassian.com/forge/426a883d-ab2a-4a14-ab2d-d629e6ee0fc1
+```
+
+A site admin must first enable the tools: Atlassian Administration > Apps > Sites > your site > Connected apps >
+Model Risk Gate > Tools > Enable tools. `scripts/mcp-demo.mjs` is a dependency-free MCP client (OAuth 2.1 with PKCE,
+streamable HTTP) if you prefer not to use Claude Code.
+
+## Architecture
+
+| Module | Purpose |
+|---|---|
+| `jira:workflowValidator` | The gate on the Approve transition. Fails closed. |
+| `jira:issueContext` | Gate checklist on each Model, with team context from Teamwork Graph. |
+| `jira:globalPage` | Dashboard: posture, heatmap, AI models, regulator pack button. |
+| `jira:adminPage` | Setup (one click, idempotent) and Gate policy (rules as data, preview, change log). |
+| `trigger` | Writes the approval record when a Model is approved. |
+| `rovo:agent` + 10 actions | Model Risk Validation Agent. |
+| `rovo:mcp` | 7 read-only tools and 1 gated write tool. |
+
+Code map:
+
+- `src/lib/gate.js` - the gate. Pure, no I/O.
+- `src/lib/policy.js` - the policy as data: rules, levels, validation, preview.
+- `src/lib/frameworks.js` - SR 11-7 / EU AI Act / ISO 42001 mapping per rule (our reading of the public texts, not legal advice or a claim of compliance).
+- `src/lib/teamgraph.js` - Teamwork Graph team lookup, snapshots, team independence.
+- `src/lib/inventory.js`, `confluence.js`, `changes.js`, `pack.js`, `summary.js`, `approval.js` - Jira/Confluence reads, regulator pack, drafts, approval records.
+- `src/lib/setup.js`, `seed-data.js` - idempotent setup and 20 fictional models.
+- `src/validator.js`, `src/approval-record.js`, `src/rovo/actions.js`, `src/index.js` - entry points.
+- `src/frontend/*.jsx` - UI Kit screens.
+
+Forge, UI Kit, Node 24, no egress, no remote backend, no Forge LLM.
+
+## Tests
+
+```
+npm test        # 94 unit tests (node --test), all passing
+```
+
+## Deploy your own copy
+
+```
+npm install
+forge register            # gives you your own app id
+forge deploy -e production --non-interactive
+forge install -e production --site <site> --product jira --confirm-scopes --non-interactive
+forge install -e production --site <site> --product confluence --confirm-scopes --non-interactive
+```
+
+The manifest uses `app.rovo` metadata, which needs Forge CLI 15 or later.
+
+## Limits
+
+- Verified live on the production build: the three refusals, the happy path, the shared-team refusal as two different users, the AI-draft refusal, a cold install, and Claude Code reading and attempting a write over MCP.
+- Not verified: an install by a site admin who is not an organization admin; the shared-team step on a second site.
+- The workflow validator has no user session, so it uses the team snapshot from the app's last graph read for that person (30 days at most).
+- All data is synthetic. Nobody uses this in production and no model-risk practitioner has reviewed it. Dedicated model-risk platforms go deeper; we have not compared against any of them.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Privacy: [PRIVACY.md](PRIVACY.md).

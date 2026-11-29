@@ -1,0 +1,177 @@
+import Resolver from '@forge/resolver';
+import { makeForgeClient } from './lib/forge-client.js';
+import { canBrowse, displayName, getActor, isConfigured, isJiraAdmin, loadChanges, loadInventory, loadModelDirect, summarize } from './lib/inventory.js';
+import { describeChanges } from './lib/changes.js';
+import { assess, evaluateGate, evaluateIndependence, explainGate, today } from './lib/gate.js';
+import { withTeamContext } from './lib/teamgraph.js';
+import { DEFAULT_POLICY, LEVEL_LABELS, RULES, TIER_NAMES, describePolicyChange, normalisePolicy, policyProblems, policyTable, previewPolicy } from './lib/policy.js';
+import { FRAMEWORKS, MAPPING_DISCLAIMER, RECORD_MAPPING } from './lib/frameworks.js';
+import { publishPack } from './lib/pack.js';
+import { getSpace, pagePermission } from './lib/confluence.js';
+import { DEFAULT_KEYS, VALIDATOR_ROLE } from './lib/config.js';
+import { SETUP_STEPS, runSetupStep } from './lib/setup.js';
+
+// ---- Dashboard + issue panel: read only, permission-checked per user --------
+const resolver = new Resolver();
+
+resolver.define('getDashboard', async ({ context }) => {
+  const client = makeForgeClient();
+  if (!(await isConfigured(client))) return { configured: false };
+  if (!(await canBrowse(client, context.accountId))) return { configured: true, noAccess: true };
+  const models = await loadInventory(client);
+  // "Changed since approval" for the models that have an approval record (a handful): read live history.
+  const changed = [];
+  for (const m of models.filter((x) => x.approval && x.status === 'Approved').slice(0, 12)) {
+    try {
+      const full = await loadModelDirect(client, m.key);
+      const c = await loadChanges(client, full);
+      m.changes = { material: c.material, total: c.total, summary: describeChanges(c) };
+      if (c.total) changed.push({ key: m.key, name: m.name, tier: m.tier, material: c.material, summary: m.changes.summary });
+    } catch (e) {
+      console.error('change lookup failed', m.key, e);
+    }
+  }
+  const policy = await client.policy();
+  // The policy is sent once, not on every model.
+  return { configured: true, asOf: today(), models: models.map(({ policy: _p, ...m }) => m), summary: summarize(models), changed, policy: { version: policy.version, updatedAt: policy.updatedAt, sharedTeam: policy.rules.SHARED_TEAM } };
+});
+
+// Issue context panel on Model issues: the gate checklist for this one model, including
+// what the independence rule says about the person looking at it.
+resolver.define('getIssueGate', async ({ context }) => {
+  const client = makeForgeClient();
+  const key = context.extension?.issue?.key;
+  if (!key || !(await isConfigured(client))) return { model: null };
+  if (!(await canBrowse(client, context.accountId))) return { model: null };
+  const loaded = await loadModelDirect(client, key);
+  if (!loaded) return { model: null };
+  // Team context from Teamwork Graph, read live as the person looking at the panel.
+  const { model, actor, teamContext } = await withTeamContext(client, loaded, await getActor(client, context.accountId));
+  const reasons = evaluateIndependence(model, actor);
+  let changes = null;
+  try {
+    const c = await loadChanges(client, model);
+    changes = { ...c, summary: describeChanges(c) };
+  } catch (e) {
+    console.error('change lookup failed', key, e);
+  }
+  // Why the gate would refuse THIS viewer, with the sources to check (same text as the refusal).
+  const explain = explainGate(model, model.status === 'Approved' ? model.gate : evaluateGate(model, actor));
+  return {
+    model,
+    changes,
+    explain,
+    teamContext,
+    viewerGate: model.status === 'Approved' ? null : evaluateGate(model, actor),
+    asOf: today(),
+    viewer: { isValidator: actor.isValidator, isOwner: !!model.ownerAccountId && model.ownerAccountId === actor.accountId, canApprove: reasons.length === 0, reasons: reasons.map((r) => r.code), role: VALIDATOR_ROLE },
+  };
+});
+
+// One click: an exam-ready snapshot page in Confluence, written on behalf of the person who asked.
+resolver.define('generatePack', async ({ context }) => {
+  const client = makeForgeClient();
+  try {
+    if (!(await isConfigured(client))) return { error: 'The app has not been set up yet.' };
+    if (!(await canBrowse(client, context.accountId))) return { error: 'You do not have access to the model inventory.' };
+    const space = await getSpace(client);
+    if (!space) return { error: 'The Model Risk Confluence space does not exist yet.' };
+    if (!(await pagePermission(client, space.homepageId, context.accountId, 'update'))) return { error: 'You need edit permission in the model-risk Confluence space to generate a regulator pack.' };
+    const requestedBy = { accountId: context.accountId, displayName: await displayName(client, context.accountId) };
+    return await publishPack(client, requestedBy);
+  } catch (e) {
+    console.error('pack failed', e);
+    return { error: `The pack could not be generated: ${e.message}` };
+  }
+});
+
+export const handler = resolver.getDefinitions();
+
+// ---- Setup (jira:adminPage) ------------------------------------------------
+// The admin page is only shown to Jira admins; the explicit check is defence in depth.
+const admin = new Resolver();
+
+admin.define('getSetupStatus', async ({ context }) => {
+  const client = makeForgeClient();
+  if (!(await isJiraAdmin(client, context.accountId))) return { forbidden: true };
+  const configured = await isConfigured(client);
+  let modelCount = 0;
+  if (configured) modelCount = (await loadInventory(client)).length;
+  return { configured, modelCount, steps: SETUP_STEPS, keys: configured ? await client.keys() : DEFAULT_KEYS };
+});
+
+admin.define('runSetupStep', async ({ payload, context }) => {
+  const client = makeForgeClient();
+  try {
+    if (!(await isJiraAdmin(client, context.accountId))) return { ok: false, error: 'Only Jira administrators can run setup.' };
+    const detail = await runSetupStep(client, payload.step, { accountId: context.accountId, keys: payload.keys });
+    return { ok: true, detail };
+  } catch (e) {
+    console.error('setup step failed', payload.step, e);
+    return { ok: false, error: e.message };
+  }
+});
+
+// ---- Gate policy (second admin page) ----------------------------------------
+const rulesForUi = () => RULES.map((r) => ({ code: r.code, group: r.group, label: r.label, help: r.help, default: r.default, allowed: r.allowed.map((v) => ({ value: v, label: LEVEL_LABELS[v] })) }));
+
+admin.define('getPolicy', async ({ context }) => {
+  const client = makeForgeClient();
+  if (!(await isJiraAdmin(client, context.accountId))) return { forbidden: true };
+  const policy = await client.policy();
+  // Keep the published read-only copy in step with the authoritative policy (self-healing).
+  if (policy.version && (await isConfigured(client))) await client.publishPolicy();
+  return {
+    policy,
+    defaults: DEFAULT_POLICY,
+    rules: rulesForUi(),
+    tiers: TIER_NAMES,
+    table: policyTable(policy),
+    frameworks: FRAMEWORKS,
+    recordMapping: RECORD_MAPPING,
+    disclaimer: MAPPING_DISCLAIMER,
+    log: await client.policyLog(),
+    configured: await isConfigured(client),
+  };
+});
+
+// What a proposed policy would change for the models in validation, before anything is saved.
+admin.define('previewPolicy', async ({ payload, context }) => {
+  const client = makeForgeClient();
+  if (!(await isJiraAdmin(client, context.accountId))) return { error: 'Only Jira administrators can change the gate policy.' };
+  const problems = policyProblems(payload.policy);
+  if (problems.length) return { problems };
+  if (!(await isConfigured(client))) return { preview: null };
+  const current = await client.policy();
+  const proposed = normalisePolicy({ ...payload.policy, version: current.version });
+  const models = await loadInventory(client);
+  return { preview: previewPolicy(models, current, proposed, (m, p) => assess(m, undefined, p).gate), changes: describePolicyChange(current, proposed) };
+});
+
+admin.define('savePolicy', async ({ payload, context }) => {
+  const client = makeForgeClient();
+  try {
+    if (!(await isJiraAdmin(client, context.accountId))) return { ok: false, error: 'Only Jira administrators can change the gate policy.' };
+    const problems = policyProblems(payload.policy);
+    if (problems.length) return { ok: false, problems };
+    const current = await client.policy();
+    const changes = describePolicyChange(current, payload.reset ? DEFAULT_POLICY : payload.policy);
+    if (!changes.length) return { ok: true, unchanged: true, policy: current };
+    const by = { accountId: context.accountId, displayName: await displayName(client, context.accountId) };
+    const at = new Date().toISOString();
+    const next = normalisePolicy({ ...(payload.reset ? DEFAULT_POLICY : payload.policy), version: current.version + 1, updatedAt: at, updatedBy: by });
+    // Every change is logged with who, when and what: the policy of a control is itself controlled.
+    const saved = await client.setPolicy(next, { version: next.version, at, by, changes });
+    return { ok: true, policy: saved, table: policyTable(saved), log: await client.policyLog() };
+  } catch (e) {
+    console.error('policy save failed', e);
+    return { ok: false, error: e.message };
+  }
+});
+
+export const adminHandler = admin.getDefinitions();
+
+// ---- Workflow validator, approval record trigger, Rovo actions --------------
+export { approvalGate } from './validator.js';
+export { onIssueUpdated } from './approval-record.js';
+export { listModelGaps, getModelDossier, checkApprovalReadiness, publishValidationSummary, whatChangedSinceApproval, generateRegulatorPack, getGatePolicy, getRegulatorPackData, getTeamContext, requestApproval } from './rovo/actions.js';

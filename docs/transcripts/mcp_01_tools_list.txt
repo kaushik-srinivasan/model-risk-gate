@@ -1,0 +1,8 @@
+MCP server: integrations-service 1.0 at https://mcp.atlassian.com/forge/426a883d-ab2a-4a14-ab2d-d629e6ee0fc1
+- list-model-gaps: Lists inventory models with their control gaps (overdue validation, missing or stale evidence, open High findings) plus inventory totals. Use for any 
+- get-model-dossier: Returns one model's inventory fields, findings, approval-gate result and the text of its Confluence documentation and validation report. Always call b
+- check-approval-readiness: Runs the same approval gate the Jira workflow enforces and reports whether a model can move to Approved and exactly what blocks it.
+- what-changed-since-approval: Lists what changed on one model since its last recorded approval: field changes, findings raised and Confluence page edits, with real dates, and wheth
+- get-regulator-pack: Returns the regulator pack as data without writing anything: inventory with tiers and validation status, open findings, approval-gate results with rea
+- get-gate-policy: Returns the approval-gate policy in force on this site: each rule, whether it blocks or warns, the evidence age limit per tier, and the SR 11-7, EU AI
+- get-team-context: Reads Atlassian Teamwork Graph for one model: the teams of the person asking and of the model owner, whether they share a team, and what the gate's te

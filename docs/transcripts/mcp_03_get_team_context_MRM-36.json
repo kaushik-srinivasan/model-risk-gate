@@ -1,0 +1,54 @@
+{
+  "key": "MRM-36",
+  "url": "https://one-atlas-otsx.atlassian.net/browse/MRM-36",
+  "name": "Client Email Reply Assistant (GenAI)",
+  "owner": "Daniel Okafor (Operations Data Science)",
+  "ownerIsJiraUser": true,
+  "teamIndependence": {
+    "status": "shared",
+    "summary": "You and the model owner are both in Retail Credit Modelling.",
+    "yourTeams": [
+      "AWS Support",
+      "Front End Wizards",
+      "Legal",
+      "Marketing",
+      "Mobile Backend",
+      "Mobile Dev",
+      "Model Validation",
+      "Network Support",
+      "People Services",
+      "Platform Dev",
+      "Platform Engineering",
+      "Platform Support",
+      "Product Team",
+      "Retail Credit Modelling",
+      "Sales",
+      "Systems Engineering",
+      "Team Atlas",
+      "Team Echo",
+      "Team Nova",
+      "Team Orbit",
+      "Team Pulse",
+      "Team Vault"
+    ],
+    "ownerTeams": [
+      "Retail Credit Modelling"
+    ],
+    "sharedTeams": [
+      "Retail Credit Modelling"
+    ],
+    "readAt": "2026-11-29T21:17:06.760Z",
+    "readFrom": {
+      "approver": "live",
+      "owner": "live"
+    }
+  },
+  "gateEffect": [
+    {
+      "level": "refuses the approval",
+      "what": "the approver and the model owner are in the same Atlassian team (Retail Credit Modelling)"
+    }
+  ],
+  "policyLevel": "block",
+  "note": "Teams come from Atlassian Teamwork Graph (curated query atlassianUserInTeams), read with your own permissions. \"You\" is the person asking."
+}
