@@ -58,6 +58,10 @@ by `get-model-dossier` (`approvalAttempts`), and written by the workflow validat
 approval-record trigger (`src/lib/attempts.js`, issue property `mrm.attempts`, newest 40 kept). The MCP endpoint does
 not tell the app which client product is calling, so the log says "MCP client" and no more.
 
+**Tamper-evident.** Each entry is numbered, chained to the one before it and signed (HMAC-SHA256) with a key only the
+app's code can read; the latest sequence number and hash are also kept in Forge storage, which no user can write. The
+panel shows **Chain verified** or **Chain broken**. We edited one entry through the REST API and the panel named it.
+
 ## MCP tools and the skill file
 
 The `rovo:mcp` module exposes seven read-only tools and one write tool, `request-approval`. That tool evaluates the
@@ -108,7 +112,7 @@ Forge, UI Kit, Node 24, no egress, no remote backend, no Forge LLM.
 ## Tests
 
 ```
-npm test        # 99 unit tests (node --test), all passing
+npm test        # 107 unit tests (node --test), all passing
 ```
 
 ## Deploy your own copy
@@ -125,9 +129,9 @@ The manifest uses `app.rovo` metadata, which needs Forge CLI 15 or later.
 
 ## Limits
 
-- Verified live on the production build: the three refusals, the happy path, the shared-team refusal as two different users, the AI-draft refusal, a cold install, Claude Code over MCP (a refused write and a passing one), and attempt-log entries from the Approve button, the Rovo agent and MCP.
+- Verified live on the production build: the three refusals, the happy path, the shared-team refusal as two different users, the AI-draft refusal, a cold install, Claude Code over MCP (a refused write and a passing one), attempt-log entries from the Approve button, the Rovo agent and MCP, and a tampered log entry reported as a broken chain.
 - Not verified: an install by a site admin who is not an organization admin; the shared-team step on a second site.
-- The attempt log is a Jira issue property, so a user with edit rights could alter it through the API.
+- The attempt log is a Jira issue property, so a user with edit rights can still alter or delete it through the API; the chain makes that visible, it does not prevent it.
 - The workflow validator has no user session, so it uses the team snapshot from the app's last graph read for that person (30 days at most).
 - All data is synthetic. Nobody uses this in production and no model-risk practitioner has reviewed it. Dedicated model-risk platforms go deeper; we have not compared against any of them.
 

@@ -9,7 +9,7 @@ import { describeChanges } from '../lib/changes.js';
 import { canReadPage, findPage, getSpace, pagePermission, readPageText } from '../lib/confluence.js';
 import { publishProblem, publishSummary } from '../lib/summary.js';
 import { decideApprovalRequest } from '../lib/approval.js';
-import { SURFACES, describeAttempt, makeAttempt, recordAttempt, summariseAttempts, surfaceOf } from '../lib/attempts.js';
+import { SURFACES, checkAttempts, describeAttempt, makeAttempt, recordAttempt, summariseAttempts, surfaceOf } from '../lib/attempts.js';
 import { evaluateGate, explainGate, independenceItems, today } from '../lib/gate.js';
 import { withTeamContext } from '../lib/teamgraph.js';
 import { policySentences, policyTable } from '../lib/policy.js';
@@ -146,7 +146,7 @@ export const getModelDossier = (payload, context) =>
       approvalGate: { canBeApproved: model.gate.ok, blockers: model.gate.blockers.map((b) => b.message), warnings: model.gate.warnings.map((w) => w.message) },
       explanation: explained(model),
       independence,
-      approvalAttempts: await (async () => { const full = await loadModelDirect(client, model.key); const s = summariseAttempts(full.attempts); return { ...s, latest: ((full.attempts && full.attempts.entries) || []).slice(0, 8).map(describeAttempt) }; })(),
+      approvalAttempts: await (async () => { const full = await loadModelDirect(client, model.key); const s = summariseAttempts(full.attempts); const chain = await checkAttempts(client, model.key, full.attempts); return { ...s, chain: chain.status === 'verified' ? `verified (${chain.signed} signed entries)` : chain.status === 'broken' ? `BROKEN: ${chain.reason}` : chain.status, latest: ((full.attempts && full.attempts.entries) || []).slice(0, 8).map(describeAttempt) }; })(),
       lastApprovalRecord: model.approval ? { approvedBy: model.approval.approvedBy?.displayName, at: model.approval.at, evidenceAgeDaysAtApproval: model.approval.evidenceAgeDays } : null,
       documentation: documentation || 'MISSING - no model documentation page is linked',
       validationReport: validationReport || 'MISSING - no validation evidence is attached',

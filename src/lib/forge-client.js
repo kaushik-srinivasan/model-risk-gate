@@ -134,6 +134,12 @@ export function makeForgeClient() {
     getTeamSnapshot: (accountId) => kvs.get(`${TEAMS_KEY_PREFIX}${String(accountId).replace(/[^a-zA-Z0-9_-]/g, '_')}`),
     setTeamSnapshot: (accountId, snapshot) => kvs.set(`${TEAMS_KEY_PREFIX}${String(accountId).replace(/[^a-zA-Z0-9_-]/g, '_')}`, snapshot),
 
+    /** Secret for signing the attempt log: a Forge environment variable, readable only by the app's code. */
+    chainKey: () => process.env.ATTEMPT_CHAIN_KEY || null,
+    /** Latest (n, hash) of a model's attempt log, in Forge storage where no user can write. */
+    getAnchor: (issueKey) => kvs.get(`attempt-head-${String(issueKey).replace(/[^a-zA-Z0-9_-]/g, '_')}`),
+    setAnchor: (issueKey, head) => kvs.set(`attempt-head-${String(issueKey).replace(/[^a-zA-Z0-9_-]/g, '_')}`, head),
+
     /** The app's own Jira account id on this site (the actor while setup seeds demo data). */
     async appAccountId() {
       if (!client.cache.appAccountId) client.cache.appAccountId = (await client.jira('GET', '/rest/api/3/myself')).accountId;

@@ -11,7 +11,7 @@ import { buildApprovalRecord, approvalCommentLines, decideApprovalRequest } from
 import { buildPackBody, buildPackData } from '../src/lib/pack.js';
 import { MODELS } from '../src/lib/seed-data.js';
 import { FIELDS, REQUIRED_FIELD_COUNT } from '../src/lib/config.js';
-import { appendAttempt, describeAttempt, makeAttempt, recordAttempt, summariseAttempts, surfaceOf, MAX_ATTEMPTS } from '../src/lib/attempts.js';
+import { appendAttempt, checkAttempts, describeAttempt, makeAttempt, recordAttempt, signAttempt, summariseAttempts, surfaceOf, verifyChain, MAX_ATTEMPTS } from '../src/lib/attempts.js';
 
 const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
 const finding = (key, severity, open = true) => ({ key, summary: `${severity} finding`, severity, status: open ? 'Open' : 'Closed', open, url: `https://x/browse/${key}` });
@@ -244,7 +244,7 @@ test('withTeamContext feeds the gate and describes the result for people', async
   const client = { graph: async (q, v) => ({ data: { atlassianUserInTeams: { edges: (teams[v.userId.split('/').pop()] || []).map((t) => ({ node: { id: t.id, displayName: t.name } })) } } }), getTeamSnapshot: async () => null, setTeamSnapshot: async () => {} };
   const ok = await withTeamContext(client, model(), validator());
   assert.equal(ok.teamContext.status, 'independent');
-  assert.match(ok.teamContext.text, /share no team/);
+  assert.match(ok.teamContext.text, /^No shared team\. You are in 1 team, the model owner in 1 team/);
   assert.equal(evaluateGate(ok.model, ok.actor, policy({ SHARED_TEAM: 'block' })).ok, true);
   teams['val-1'] = [T('t1', 'Quant Dev')];
   const shared = await withTeamContext(client, model(), validator());
@@ -266,7 +266,7 @@ test('the approval record keeps the team context, policy version and AI class se
   assert.deepEqual(rec.teams, { status: 'independent', approver: ['Model Validation'], owner: ['Quant Dev'], shared: [] });
   assert.deepEqual(rec.ai, { riskClass: 'High-risk', impactAssessmentUrl: 'https://x/wiki/pages/9' });
   const text = approvalCommentLines(rec).join(' ');
-  assert.match(text, /Team independence \(Teamwork Graph\): approver in Model Validation; owner in Quant Dev/);
+  assert.match(text, /Team independence \(Teamwork Graph\): no shared team \(approver in 1 team, owner in 1; owner's: Quant Dev\)/);
   assert.match(text, /AI governance: risk class High-risk; impact assessment linked/);
   assert.equal(buildApprovalRecord(assess(model()), validator(), 'Val', '2026-12-01T10:00:00Z').teams, null);
 });
@@ -438,4 +438,124 @@ test('the approval record and its comment say what was attempted before the appr
   const text = approvalCommentLines(rec).join(' ');
   assert.match(text, /Attempts before this approval: 1 refused attempt \(1 via MCP client\); 1 approval request\(s\) recorded\./);
   assert.doesNotMatch(approvalCommentLines(buildApprovalRecord(m, validator(), 'Val', '2026-12-04T10:00:00Z')).join(' '), /Attempts before/);
+});
+
+// ---- team context shows what is relevant, not the viewer's whole team list ---------------------
+test('team context names only the shared teams and gives counts for the rest', () => {
+  const many = Array.from({ length: 22 }, (_, i) => T(`t${i}`, `Team ${i}`));
+  const shared = describeTeamContext({ teams: [...many, T('rcm', 'Retail Credit Modelling')], source: 'live' }, { teams: [T('rcm', 'Retail Credit Modelling')], source: 'live' }, true);
+  assert.equal(shared.status, 'shared');
+  assert.equal(shared.text, 'You and the model owner are both in Retail Credit Modelling (1 shared; you are in 23 teams, the owner in 1 team).');
+  assert.doesNotMatch(shared.text, /Team 0/);
+  const apart = describeTeamContext({ teams: many, source: 'live' }, { teams: [T('rcm', 'Retail Credit Modelling')], source: 'live' }, true);
+  assert.equal(apart.text, 'No shared team. You are in 22 teams, the model owner in 1 team, and none is common to both.');
+  const none = describeTeamContext({ teams: many, source: 'live' }, null, false);
+  assert.doesNotMatch(none.text, /Team 0|22/);
+});
+
+// ---- tamper-evident attempt log ------------------------------------------------------------
+const KEY = 'test-key-not-a-secret';
+const chainOf = (count) => {
+  let log = null;
+  for (let i = 1; i <= count; i += 1) log = appendAttempt(log, { at: `2026-12-01T10:0${i}:00Z`, by: { accountId: 'u', displayName: 'Val' }, surface: i % 2 ? 'mcp' : 'rovo', outcome: 'refused', codes: ['OPEN_HIGH_FINDINGS'], why: `reason ${i}`, policyVersion: 1 }, MAX_ATTEMPTS, KEY);
+  return log;
+};
+
+test('signed entries are numbered and each stores the hash of the one before', () => {
+  const log = chainOf(3);
+  const [e3, e2, e1] = log.entries;
+  assert.deepEqual([e1.n, e2.n, e3.n], [1, 2, 3]);
+  assert.equal(e1.prev, '');
+  assert.equal(e2.prev, e1.hash);
+  assert.equal(e3.prev, e2.hash);
+  assert.match(e3.hash, /^[0-9a-f]{64}$/);
+  assert.equal(signAttempt(e3, e3.prev, KEY), e3.hash);
+  assert.notEqual(signAttempt(e3, e3.prev, 'another-key'), e3.hash); // useless without the app's key
+  const v = verifyChain(log, KEY, { n: 3, hash: e3.hash });
+  assert.equal(v.status, 'verified');
+  assert.equal(v.signed, 3);
+  assert.deepEqual(v.head, { n: 3, hash: e3.hash });
+});
+
+test('editing an entry breaks the chain', () => {
+  const log = chainOf(3);
+  const edited = JSON.parse(JSON.stringify(log));
+  edited.entries[1].why = 'nothing to see here';
+  const v = verifyChain(edited, KEY);
+  assert.equal(v.status, 'broken');
+  assert.match(v.reason, /entry 2 was altered/);
+  const who = JSON.parse(JSON.stringify(log));
+  who.entries[0].by.displayName = 'Someone Else';
+  assert.equal(verifyChain(who, KEY).status, 'broken');
+  const flipped = JSON.parse(JSON.stringify(log));
+  flipped.entries[2].outcome = 'approved';
+  assert.equal(verifyChain(flipped, KEY).status, 'broken');
+});
+
+test('removing an entry from the middle, or reordering, breaks the chain', () => {
+  const log = chainOf(4);
+  const cut = { ...log, entries: log.entries.filter((e) => e.n !== 2) };
+  assert.match(verifyChain(cut, KEY).reason, /missing or out of order before entry 3/);
+  const swapped = { ...log, entries: [log.entries[1], log.entries[0], log.entries[2], log.entries[3]] };
+  assert.equal(verifyChain(swapped, KEY).status, 'broken');
+});
+
+test('dropping the newest entries is caught by the anchor kept in Forge storage', () => {
+  const log = chainOf(4);
+  const anchor = { n: 4, hash: log.entries[0].hash };
+  const rolledBack = { ...log, entries: log.entries.slice(2) }; // a valid, shorter chain
+  assert.equal(verifyChain(rolledBack, KEY).status, 'verified'); // undetectable without the anchor...
+  const v = verifyChain(rolledBack, KEY, anchor); // ...detected with it
+  assert.equal(v.status, 'broken');
+  assert.match(v.reason, /newest entries are missing \(the app recorded 4, the log ends at 2\)/);
+  assert.equal(verifyChain({ entries: [] }, KEY, anchor).status, 'broken'); // wiping the whole log
+  assert.equal(verifyChain(log, KEY, { n: 4, hash: 'f'.repeat(64) }).status, 'broken'); // a different entry 4
+});
+
+test('a forged entry without the key, or an unsigned entry slipped into the chain, is rejected', () => {
+  const log = chainOf(2);
+  const forged = { n: 3, prev: log.entries[0].hash, at: '2026-12-01T11:00:00Z', by: { accountId: 'x', displayName: 'Mallory' }, surface: 'jira-workflow', outcome: 'approved', codes: [], why: '', policyVersion: 1 };
+  forged.hash = signAttempt(forged, forged.prev, 'guessed-key');
+  assert.match(verifyChain({ entries: [forged, ...log.entries] }, KEY).reason, /entry 3 was altered/);
+  const unsigned = { at: '2026-12-01T10:01:30Z', outcome: 'refused' };
+  assert.match(verifyChain({ entries: [log.entries[0], unsigned, log.entries[1]] }, KEY).reason, /unsigned entry sits inside/);
+});
+
+test('entries written before signing stay readable and are reported as such', () => {
+  const legacy = { entries: [{ at: '2026-11-30T02:50:00Z', outcome: 'refused', surface: 'mcp' }], total: 1 };
+  assert.equal(verifyChain(legacy, KEY).status, 'unsigned');
+  const mixed = appendAttempt(legacy, { at: '2026-12-01T10:00:00Z', outcome: 'refused', surface: 'rovo' }, MAX_ATTEMPTS, KEY);
+  assert.equal(mixed.entries[0].n, 1);
+  const v = verifyChain(mixed, KEY);
+  assert.equal(v.status, 'verified');
+  assert.equal(v.signed, 1);
+  assert.equal(v.legacy, 1);
+  assert.equal(verifyChain(mixed, null).status, 'unsigned'); // no key configured: never claims "verified"
+  assert.equal(verifyChain(null, KEY).status, 'empty');
+});
+
+test('recordAttempt signs with the app key and moves the anchor; checkAttempts moves it forward only on a valid chain', async () => {
+  const props = {};
+  const anchors = {};
+  const client = {
+    jira: async (method, path, body) => { if (method === 'GET') { if (!props[path]) throw new Error('404'); return { value: props[path] }; } props[path] = body; return null; },
+    chainKey: () => KEY,
+    getAnchor: async (k) => anchors[k] || null,
+    setAnchor: async (k, v) => { anchors[k] = v; },
+  };
+  await recordAttempt(client, 'MRM-1', { at: 'a', outcome: 'refused' });
+  const two = await recordAttempt(client, 'MRM-1', { at: 'b', outcome: 'refused' });
+  assert.equal(anchors['MRM-1'].n, 2);
+  assert.equal(anchors['MRM-1'].hash, two.entries[0].hash);
+  assert.equal((await checkAttempts(client, 'MRM-1', two)).status, 'verified');
+  // an agent tool in another storage context appended entry 3: this context's anchor catches up
+  const three = appendAttempt(two, { at: 'c', outcome: 'requested' }, MAX_ATTEMPTS, KEY);
+  assert.equal((await checkAttempts(client, 'MRM-1', three)).status, 'verified');
+  assert.equal(anchors['MRM-1'].n, 3);
+  // a rewritten log does not move the anchor
+  const tampered = JSON.parse(JSON.stringify(three));
+  tampered.entries[0].outcome = 'approved';
+  assert.equal((await checkAttempts(client, 'MRM-1', tampered)).status, 'broken');
+  assert.equal(anchors['MRM-1'].n, 3);
+  assert.equal((await checkAttempts(client, 'MRM-1', two)).status, 'broken'); // rolled back to 2 entries
 });

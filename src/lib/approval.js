@@ -79,7 +79,7 @@ export function approvalCommentLines(record) {
       : `Independence: NOT SATISFIED (${ind.isModelOwner ? 'the approver is the model owner' : 'the approver is not in the Model Validators role'}).`
   );
   const t = record.teams;
-  if (t && t.status === 'independent') lines.push(`Team independence (Teamwork Graph): approver in ${fewTeams(t.approver)}; owner in ${fewTeams(t.owner)}; no shared team.`);
+  if (t && t.status === 'independent') lines.push(`Team independence (Teamwork Graph): no shared team (approver in ${t.approver.length} team${t.approver.length === 1 ? '' : 's'}, owner in ${t.owner.length}; owner's: ${fewTeams(t.owner)}).`);
   else if (t && t.status === 'shared') lines.push(`Team independence (Teamwork Graph): NOT INDEPENDENT. Approver and owner are both in ${t.shared.join(', ')}.`);
   else if (t && t.status === 'no-teams') lines.push('Team independence (Teamwork Graph): no Atlassian team on record for the approver or the owner.');
   if (record.ai) lines.push(`AI governance: risk class ${record.ai.riskClass || 'not set'}; impact assessment ${record.ai.impactAssessmentUrl ? 'linked' : 'not linked'}.`);

@@ -4,6 +4,7 @@ import { canBrowse, displayName, getActor, isConfigured, isJiraAdmin, loadChange
 import { describeChanges } from './lib/changes.js';
 import { assess, evaluateGate, evaluateIndependence, explainGate, today } from './lib/gate.js';
 import { withTeamContext } from './lib/teamgraph.js';
+import { checkAttempts } from './lib/attempts.js';
 import { DEFAULT_POLICY, LEVEL_LABELS, RULES, TIER_NAMES, describePolicyChange, normalisePolicy, policyProblems, policyTable, previewPolicy } from './lib/policy.js';
 import { FRAMEWORKS, MAPPING_DISCLAIMER, RECORD_MAPPING } from './lib/frameworks.js';
 import { publishPack } from './lib/pack.js';
@@ -62,6 +63,7 @@ resolver.define('getIssueGate', async ({ context }) => {
     changes,
     explain,
     teamContext,
+    attemptChain: await checkAttempts(client, model.key, model.attempts),
     viewerGate: model.status === 'Approved' ? null : evaluateGate(model, actor),
     asOf: today(),
     viewer: { isValidator: actor.isValidator, isOwner: !!model.ownerAccountId && model.ownerAccountId === actor.accountId, canApprove: reasons.length === 0, reasons: reasons.map((r) => r.code), role: VALIDATOR_ROLE },

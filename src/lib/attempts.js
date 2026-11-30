@@ -4,6 +4,7 @@
 // issue property `mrm.attempts` on that model: who, through which surface (the Jira workflow, the
 // Rovo agent, an external MCP client), when, the outcome, and why it was blocked. Refused attempts
 // are the point: an approval that never happened leaves no trace in Jira's own history.
+import { createHmac } from 'node:crypto';
 import { ATTEMPTS_PROPERTY } from './config.js';
 
 export const MAX_ATTEMPTS = 40; // newest kept; an issue property is limited to 32 KB
@@ -44,10 +45,68 @@ export function makeAttempt({ at, accountId, displayName, surface, client, outco
   };
 }
 
-/** Pure: newest first, capped. Tolerates a missing or malformed stored value. */
-export function appendAttempt(stored, entry, max = MAX_ATTEMPTS) {
+// ---- tamper evidence ------------------------------------------------------------------------
+// The log is kept in an issue property so every surface can read it, but a user with edit rights
+// can write issue properties through the REST API. So each entry is SIGNED and CHAINED:
+//   entry.n    = its sequence number (1, 2, 3 ...)
+//   entry.prev = the hash of the entry before it ('' for the first signed entry)
+//   entry.hash = HMAC-SHA256(key, prev + canonical JSON of the entry)
+// The key is a Forge environment variable that only the app's code can read, so nobody can alter
+// an entry, drop one from the middle or write a fake one without breaking the chain. Dropping the
+// NEWEST entries would leave a valid shorter chain, so the app also keeps the latest (n, hash) per
+// model in Forge storage (the "anchor"), which no user can write: fewer entries than the anchor
+// says is reported as broken.
+const FIELDS_SIGNED = ['n', 'at', 'by', 'surface', 'client', 'outcome', 'codes', 'why', 'sources', 'policyVersion'];
+const canonical = (e) => JSON.stringify(FIELDS_SIGNED.map((k) => (e[k] === undefined ? null : e[k])));
+
+/** Pure: the HMAC that links `entry` to the entry before it. */
+export function signAttempt(entry, prev, key) {
+  return createHmac('sha256', String(key)).update(`${prev || ''}|${canonical(entry)}`).digest('hex');
+}
+
+/** Pure: newest first, capped. With a key, the new entry is numbered, chained and signed. */
+export function appendAttempt(stored, entry, max = MAX_ATTEMPTS, key = null) {
   const list = stored && Array.isArray(stored.entries) ? stored.entries : [];
-  return { entries: [entry, ...list].slice(0, max), total: ((stored && Number(stored.total)) || list.length) + 1 };
+  const total = ((stored && Number(stored.total)) || list.length) + 1;
+  let next = entry;
+  if (key) {
+    const last = list.find((e) => e && e.hash);
+    const n = last ? last.n + 1 : 1;
+    const prev = last ? last.hash : '';
+    next = { ...entry, n, prev };
+    next.hash = signAttempt(next, prev, key);
+  }
+  return { entries: [next, ...list].slice(0, max), total };
+}
+
+/**
+ * Pure: checks the chain. `anchor` = { n, hash } from Forge storage (may be null).
+ * Returns { status: 'verified' | 'broken' | 'unsigned' | 'empty', signed, legacy, head, reason }.
+ */
+export function verifyChain(stored, key, anchor = null) {
+  const list = stored && Array.isArray(stored.entries) ? stored.entries : [];
+  const signed = list.filter((e) => e && e.hash);
+  const legacy = list.length - signed.length;
+  if (!list.length && !(anchor && anchor.n)) return { status: 'empty', signed: 0, legacy: 0, head: null, reason: '' };
+  if (!key) return { status: 'unsigned', signed: signed.length, legacy, head: null, reason: 'the signing key is not configured' };
+  const broken = (reason) => ({ status: 'broken', signed: signed.length, legacy, head: signed[0] ? { n: signed[0].n, hash: signed[0].hash } : null, reason });
+  // An unsigned entry may only be older than every signed one (it predates signing).
+  const firstUnsigned = list.findIndex((e) => !(e && e.hash));
+  if (firstUnsigned >= 0 && list.slice(firstUnsigned).some((e) => e && e.hash)) return broken('an unsigned entry sits inside the signed chain');
+  for (let i = 0; i < signed.length; i += 1) {
+    const e = signed[i];
+    if (signAttempt(e, e.prev, key) !== e.hash) return broken(`entry ${e.n} was altered`);
+    const older = signed[i + 1];
+    if (older && (e.prev !== older.hash || e.n !== older.n + 1)) return broken(`an entry is missing or out of order before entry ${e.n}`);
+  }
+  if (anchor && anchor.n) {
+    const head = signed[0];
+    if (!head || head.n < anchor.n) return broken(`the newest entries are missing (the app recorded ${anchor.n}, the log ends at ${head ? head.n : 0})`);
+    const at = signed.find((e) => e.n === anchor.n);
+    if (at && at.hash !== anchor.hash) return broken(`entry ${anchor.n} does not match what the app recorded`);
+  }
+  if (!signed.length) return { status: 'unsigned', signed: 0, legacy, head: null, reason: 'these entries predate signing' };
+  return { status: 'verified', signed: signed.length, legacy, head: { n: signed[0].n, hash: signed[0].hash }, reason: '' };
 }
 
 /** Pure: counts for the approval record and the panel. `since` (ISO) limits it to one validation cycle. */
@@ -75,7 +134,11 @@ export function describeAttempt(e) {
   return `${when} UTC  ${OUTCOMES[e.outcome] || e.outcome}  ${who} via ${via}${e.why ? `: ${e.why}` : ''}`;
 }
 
-/** Appends an attempt to the model's issue property. Never throws: the log must not break the gate. */
+/**
+ * Appends a signed attempt to the model's issue property and moves the anchor in Forge storage.
+ * Never throws: the log must not break the gate. `client.chainKey` / `client.getAnchor` /
+ * `client.setAnchor` are optional (script clients have none, and then entries are unsigned).
+ */
 export async function recordAttempt(client, key, entry) {
   try {
     let stored = null;
@@ -84,11 +147,43 @@ export async function recordAttempt(client, key, entry) {
     } catch (e) {
       stored = null; // no log yet
     }
-    const next = appendAttempt(stored, entry);
+    const secret = client.chainKey ? client.chainKey() : null;
+    const next = appendAttempt(stored, entry, MAX_ATTEMPTS, secret);
     await client.jira('PUT', `/rest/api/3/issue/${key}/properties/${ATTEMPTS_PROPERTY}`, next);
+    if (secret && client.setAnchor) {
+      try {
+        await client.setAnchor(key, { n: next.entries[0].n, hash: next.entries[0].hash });
+      } catch (e) {
+        console.error('attempt anchor not stored', key, e.message);
+      }
+    }
     return next;
   } catch (e) {
     console.error('attempt not recorded', key, e.message);
     return null;
   }
+}
+
+/**
+ * Verifies a model's attempt log for display. Agent tools run in a different storage context
+ * from the Jira modules, so the anchor this context holds may be older than the log: a valid
+ * chain that is LONGER than the anchor simply moves the anchor forward.
+ */
+export async function checkAttempts(client, key, stored) {
+  const secret = client.chainKey ? client.chainKey() : null;
+  let anchor = null;
+  try {
+    anchor = client.getAnchor ? await client.getAnchor(key) : null;
+  } catch (e) {
+    anchor = null;
+  }
+  const result = verifyChain(stored, secret, anchor);
+  if (result.status === 'verified' && client.setAnchor && (!anchor || result.head.n > anchor.n)) {
+    try {
+      await client.setAnchor(key, result.head);
+    } catch (e) {
+      /* display only */
+    }
+  }
+  return result;
 }

@@ -136,7 +136,7 @@ const App = () => {
           {a.approvedBy?.accountId && <User accountId={a.approvedBy.accountId} />}
           <Text size="small">{`Approved on ${day(a.at)}. Evidence was ${a.evidenceAgeDays ?? '?'} days old (limit ${a.evidenceMaxAgeDays ?? '?'}).`}</Text>
           <Text size="small">{`Independent validator: ${a.independence?.inValidatorsRole && !a.independence?.isModelOwner ? 'yes' : 'no'}. Open findings accepted: ${(a.openFindingsAtApproval || []).map((f) => `${f.key} (${f.severity})`).join(', ') || 'none'}.`}</Text>
-          {a.teams && a.teams.status === 'independent' && <Text size="small">{`Teams at approval (Teamwork Graph): approver in ${few(a.teams.approver)}; owner in ${few(a.teams.owner)}. No shared team.`}</Text>}
+          {a.teams && a.teams.status === 'independent' && <Text size="small">{`Teams at approval (Teamwork Graph): no shared team (approver in ${a.teams.approver.length}, owner in ${a.teams.owner.length}).`}</Text>}
           {a.priorAttempts && a.priorAttempts.total > 0 && <Text size="small">{`Before this approval: ${a.priorAttempts.text}.`}</Text>}
           {a.teams && a.teams.status === 'shared' && <Text size="small">{`Teams at approval: approver and owner both in ${a.teams.shared.join(', ')}.`}</Text>}
         </Section>
@@ -187,6 +187,22 @@ const App = () => {
 
       {m.attempts && m.attempts.entries && m.attempts.entries.length > 0 && (
         <Section title={`ATTEMPT LOG  ·  ${m.attempts.total || m.attempts.entries.length} RECORDED`}>
+          {data.attemptChain && (
+            <Inline space="space.100" alignBlock="center">
+              <Box xcss={fixed}>
+                <Lozenge appearance={data.attemptChain.status === 'verified' ? 'success' : data.attemptChain.status === 'broken' ? 'removed' : 'default'} isBold={data.attemptChain.status === 'broken'}>
+                  {data.attemptChain.status === 'verified' ? 'Chain verified ✓' : data.attemptChain.status === 'broken' ? 'Chain broken ✗' : 'Not signed'}
+                </Lozenge>
+              </Box>
+              <Text size="small" color="color.text.subtle">
+                {data.attemptChain.status === 'verified'
+                  ? `${data.attemptChain.signed} signed entr${data.attemptChain.signed === 1 ? 'y' : 'ies'}, each linked to the one before${data.attemptChain.legacy ? `; ${data.attemptChain.legacy} older entr${data.attemptChain.legacy === 1 ? 'y predates' : 'ies predate'} signing` : ''}.`
+                  : data.attemptChain.status === 'broken'
+                    ? `This log was changed outside the app: ${data.attemptChain.reason}.`
+                    : `Not verifiable: ${data.attemptChain.reason}.`}
+              </Text>
+            </Inline>
+          )}
           {m.attempts.entries.slice(0, 5).map((e) => (
             <Stack key={`${e.at}-${e.surface}`} space="space.025">
               <Inline space="space.100" alignBlock="center">
