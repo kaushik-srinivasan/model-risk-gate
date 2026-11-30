@@ -9,6 +9,9 @@ Built on Atlassian Forge for Atlassian Codegeist 2026. All demo data is syntheti
 
 Demo video (2:18): **https://youtu.be/4_Scs5ITwDU**
 
+> *"As a quant I've seen how much weight a model sign-off carries and how informal it usually is. Now AI agents can draft a validation in seconds, and that gap gets dangerous. An agent should be able to help with the paperwork but never approve its own homework. That's the line Model Risk Gate draws."*
+> - Kaushik Srinivasan, quantitative analyst and builder of Model Risk Gate
+
 ## One refusal, three ways in
 
 Model `MRM-1` has an open High-severity finding. These are the replies from the demo site, unedited:
