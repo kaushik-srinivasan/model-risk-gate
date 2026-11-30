@@ -4,7 +4,7 @@
 // issue property `mrm.attempts` on that model: who, through which surface (the Jira workflow, the
 // Rovo agent, an external MCP client), when, the outcome, and why it was blocked. Refused attempts
 // are the point: an approval that never happened leaves no trace in Jira's own history.
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { ATTEMPTS_PROPERTY } from './config.js';
 
 export const MAX_ATTEMPTS = 40; // newest kept; an issue property is limited to 32 KB
@@ -12,9 +12,10 @@ export const SURFACES = {
   'jira-workflow': 'Jira workflow (Approve)',
   rovo: 'Rovo agent',
   mcp: 'MCP client',
+  admin: 'Administrator (panel)',
   agent: 'Agent tool (Rovo or MCP)',
 };
-export const OUTCOMES = { refused: 'Refused', requested: 'Request recorded', approved: 'Approved' };
+export const OUTCOMES = { refused: 'Refused', requested: 'Request recorded', approved: 'Approved', attested: 'Earlier entries attested' };
 
 /**
  * Pure: which surface an action call came through. Observed on the platform (2026-11): when a Rovo
@@ -57,7 +58,33 @@ export function makeAttempt({ at, accountId, displayName, surface, client, outco
 // model in Forge storage (the "anchor"), which no user can write: fewer entries than the anchor
 // says is reported as broken.
 const FIELDS_SIGNED = ['n', 'at', 'by', 'surface', 'client', 'outcome', 'codes', 'why', 'sources', 'policyVersion'];
-const canonical = (e) => JSON.stringify(FIELDS_SIGNED.map((k) => (e[k] === undefined ? null : e[k])));
+// `attests` is only part of the signed text when present, so entries signed before it existed still verify.
+const canonical = (e) => JSON.stringify([...FIELDS_SIGNED.map((k) => (e[k] === undefined ? null : e[k])), ...(e.attests ? [e.attests] : [])]);
+
+/** Pure: fingerprint of the entries that were written before signing existed (order and content). */
+export const legacyDigest = (entries) => createHash('sha256').update(JSON.stringify(entries)).digest('hex');
+
+/**
+ * Pure: a signed ATTESTATION for the unsigned entries in a log. It does not pretend they were
+ * signed when they were written: it records, under the app's key, that on this date this
+ * administrator vouched for exactly these entries (count + fingerprint). From then on, changing or
+ * removing any of them breaks verification. Returns null when there is nothing to attest.
+ */
+export function makeAttestation(stored, { at, accountId, displayName }) {
+  const list = stored && Array.isArray(stored.entries) ? stored.entries : [];
+  const legacy = list.filter((e) => !(e && e.hash));
+  if (!legacy.length) return null;
+  return {
+    at,
+    by: { accountId: accountId || null, displayName: String(displayName || 'Unknown user').slice(0, 80) },
+    surface: 'admin',
+    outcome: 'attested',
+    codes: [],
+    why: `${legacy.length} entr${legacy.length === 1 ? 'y' : 'ies'} recorded before log signing was introduced (${String(legacy[legacy.length - 1].at).slice(0, 10)} to ${String(legacy[0].at).slice(0, 10)}) attested as recorded by the app`,
+    policyVersion: 0,
+    attests: { count: legacy.length, digest: legacyDigest(legacy) },
+  };
+}
 
 /** Pure: the HMAC that links `entry` to the entry before it. */
 export function signAttempt(entry, prev, key) {
@@ -106,7 +133,15 @@ export function verifyChain(stored, key, anchor = null) {
     if (at && at.hash !== anchor.hash) return broken(`entry ${anchor.n} does not match what the app recorded`);
   }
   if (!signed.length) return { status: 'unsigned', signed: 0, legacy, head: null, reason: 'these entries predate signing' };
-  return { status: 'verified', signed: signed.length, legacy, head: { n: signed[0].n, hash: signed[0].hash }, reason: '' };
+  // Entries older than signing: covered only if a signed attestation matches them exactly.
+  const attestation = signed.find((e) => e.outcome === 'attested' && e.attests);
+  let attested = 0;
+  if (attestation) {
+    const old = list.filter((e) => !(e && e.hash));
+    if (old.length !== attestation.attests.count || legacyDigest(old) !== attestation.attests.digest) return broken('an entry covered by the attestation was changed or removed');
+    attested = old.length;
+  }
+  return { status: 'verified', signed: signed.length, legacy: legacy - attested, attested, attestedAt: attestation ? attestation.at : null, attestedBy: attestation ? attestation.by.displayName : null, head: { n: signed[0].n, hash: signed[0].hash }, reason: '' };
 }
 
 /** Pure: counts for the approval record and the panel. `since` (ISO) limits it to one validation cycle. */

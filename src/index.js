@@ -4,7 +4,7 @@ import { canBrowse, displayName, getActor, isConfigured, isJiraAdmin, loadChange
 import { describeChanges } from './lib/changes.js';
 import { assess, evaluateGate, evaluateIndependence, explainGate, today } from './lib/gate.js';
 import { withTeamContext } from './lib/teamgraph.js';
-import { checkAttempts } from './lib/attempts.js';
+import { checkAttempts, makeAttestation, recordAttempt } from './lib/attempts.js';
 import { DEFAULT_POLICY, LEVEL_LABELS, RULES, TIER_NAMES, describePolicyChange, normalisePolicy, policyProblems, policyTable, previewPolicy } from './lib/policy.js';
 import { FRAMEWORKS, MAPPING_DISCLAIMER, RECORD_MAPPING } from './lib/frameworks.js';
 import { publishPack } from './lib/pack.js';
@@ -66,8 +66,26 @@ resolver.define('getIssueGate', async ({ context }) => {
     attemptChain: await checkAttempts(client, model.key, model.attempts),
     viewerGate: model.status === 'Approved' ? null : evaluateGate(model, actor),
     asOf: today(),
+    viewerIsAdmin: await isJiraAdmin(client, context.accountId),
     viewer: { isValidator: actor.isValidator, isOwner: !!model.ownerAccountId && model.ownerAccountId === actor.accountId, canApprove: reasons.length === 0, reasons: reasons.map((r) => r.code), role: VALIDATOR_ROLE },
   };
+});
+
+// A Jira administrator vouches for log entries written before signing existed. Appends one signed
+// attestation entry (who, when, how many, their fingerprint); the old entries themselves are not rewritten.
+resolver.define('attestAttempts', async ({ context }) => {
+  const client = makeForgeClient();
+  const key = context.extension?.issue?.key;
+  if (!key || !(await isConfigured(client))) return { ok: false, error: 'Not available here.' };
+  if (!(await isJiraAdmin(client, context.accountId))) return { ok: false, error: 'Only a Jira administrator can attest earlier log entries.' };
+  const model = await loadModelDirect(client, key);
+  if (!model) return { ok: false, error: 'This work item is not in the model inventory.' };
+  const before = await checkAttempts(client, key, model.attempts);
+  if (before.status === 'broken') return { ok: false, error: 'The log does not verify, so it cannot be attested.' };
+  const entry = makeAttestation(model.attempts, { at: new Date().toISOString(), accountId: context.accountId, displayName: await displayName(client, context.accountId) });
+  if (!entry) return { ok: true, nothingToDo: true };
+  await recordAttempt(client, key, entry);
+  return { ok: true };
 });
 
 // One click: an exam-ready snapshot page in Confluence, written on behalf of the person who asked.
@@ -176,4 +194,4 @@ export const adminHandler = admin.getDefinitions();
 // ---- Workflow validator, approval record trigger, Rovo actions --------------
 export { approvalGate } from './validator.js';
 export { onIssueUpdated } from './approval-record.js';
-export { listModelGaps, getModelDossier, checkApprovalReadiness, publishValidationSummary, whatChangedSinceApproval, generateRegulatorPack, getGatePolicy, getRegulatorPackData, getTeamContext, requestApproval } from './rovo/actions.js';
+export { listModelGaps, getModelDossier, checkApprovalReadiness, publishValidationSummary, whatChangedSinceApproval, generateRegulatorPack, getGatePolicy, getRegulatorPackData, getTeamContext, requestApproval, planRevalidationSweep, runRevalidationSweep } from './rovo/actions.js';

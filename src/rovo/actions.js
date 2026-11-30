@@ -9,6 +9,7 @@ import { describeChanges } from '../lib/changes.js';
 import { canReadPage, findPage, getSpace, pagePermission, readPageText } from '../lib/confluence.js';
 import { publishProblem, publishSummary } from '../lib/summary.js';
 import { decideApprovalRequest } from '../lib/approval.js';
+import { MAX_SWEEP, planSweep, runSweep } from '../lib/sweep.js';
 import { SURFACES, checkAttempts, describeAttempt, makeAttempt, recordAttempt, summariseAttempts, surfaceOf } from '../lib/attempts.js';
 import { evaluateGate, explainGate, independenceItems, today } from '../lib/gate.js';
 import { withTeamContext } from '../lib/teamgraph.js';
@@ -319,4 +320,56 @@ export const requestApproval = (payload, context) =>
     });
     await log('requested');
     return { ...rest, written: true, attemptLogged: true, loggedAs: SURFACES[surface], commentId: posted.id, requestedBy: requesterName, note: 'An approval request was recorded as a comment on the work item. The model is NOT approved: a validator must use the Approve transition in Jira.' };
+  });
+
+// ---- Revalidation sweep: useful work the agent may do before the gate ever comes into it ----------
+
+async function sweepPlan(client) {
+  const models = await loadInventory(client);
+  const changesByKey = {};
+  for (const m of models.filter((x) => x.status === 'Approved' && x.approval).slice(0, 10)) {
+    try {
+      changesByKey[m.key] = await loadChanges(client, await loadModelDirect(client, m.key));
+    } catch (e) {
+      console.error('sweep: change lookup failed', m.key, e.message);
+    }
+  }
+  return planSweep(models, { changesByKey, today: today() });
+}
+
+/** Read-only: which approved models need revalidation, why, and what the sweep would do. */
+export const planRevalidationSweep = (payload, context) =>
+  guard(context, async (client) => {
+    const plan = await sweepPlan(client);
+    return {
+      asOf: plan.asOf,
+      approvedModelsScanned: plan.scannedApproved,
+      wouldAct: plan.selected.map((c) => ({ key: c.key, url: c.url, name: c.name, tier: c.tier, owner: c.owner, why: c.reasons, wouldOpenFinding: `${c.findingSeverity}: ${c.findingSummary}`, wouldMoveTo: 'In Validation', targetDate: c.targetDate })),
+      alsoDue: plan.remaining,
+      skipped: plan.skipped,
+      note: `Nothing was written. run-revalidation-sweep acts on at most ${MAX_SWEEP} models per run (highest risk first): it opens one finding per model, moves the model back to In Validation and writes one draft plan page. It never approves anything.`,
+    };
+  });
+
+/** Writes: findings, "Start revalidation", one draft plan page. The plan is recomputed here, never taken from the model's text. */
+export const runRevalidationSweep = (payload, context) =>
+  guard(context, async (client) => {
+    const requester = who(context);
+    const access = await projectWriteAccess(client, requester);
+    const space = await getSpace(client);
+    const parent = space ? await findPage(client, space.id, PARENTS.summaries) : null;
+    const problem = publishProblem({ ...access, canWritePage: !!parent && (await pagePermission(client, parent.id, requester, 'update')) });
+    if (problem) return { error: problem };
+    const plan = await sweepPlan(client);
+    if (!plan.selected.length) return { swept: 0, note: 'No approved model needs revalidation right now. Nothing was written.', skipped: plan.skipped };
+    const requestedBy = { accountId: requester, displayName: await displayName(client, requester) };
+    const { done, page } = await runSweep(client, plan, requestedBy);
+    return {
+      swept: done.length,
+      models: done.map((d) => ({ key: d.key, url: d.url, name: d.name, tier: d.tier, why: d.reasons, findingOpened: d.findingKey, findingUrl: d.findingUrl, findingSeverity: d.findingSeverity, nowInValidation: d.movedToValidation, targetDate: d.targetDate })),
+      planPage: page ? page.url : null,
+      alsoDue: plan.remaining,
+      requestedBy: requestedBy.displayName,
+      note: 'Findings were opened and the models moved back to In Validation. Nothing was approved. The approval gate now refuses each of these models while its High finding is open, whoever asks, including this agent.',
+    };
   });

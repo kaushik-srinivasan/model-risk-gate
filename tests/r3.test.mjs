@@ -11,6 +11,8 @@ import { buildApprovalRecord, approvalCommentLines, decideApprovalRequest } from
 import { buildPackBody, buildPackData } from '../src/lib/pack.js';
 import { MODELS } from '../src/lib/seed-data.js';
 import { FIELDS, REQUIRED_FIELD_COUNT } from '../src/lib/config.js';
+import { MAX_SWEEP, SWEEP_MARKER, buildPlanBody, planSteps, planSweep, sweepReasons, sweepSeverity } from '../src/lib/sweep.js';
+import { legacyDigest, makeAttestation } from '../src/lib/attempts.js';
 import { appendAttempt, checkAttempts, describeAttempt, makeAttempt, recordAttempt, signAttempt, summariseAttempts, surfaceOf, verifyChain, MAX_ATTEMPTS } from '../src/lib/attempts.js';
 
 const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
@@ -558,4 +560,103 @@ test('recordAttempt signs with the app key and moves the anchor; checkAttempts m
   assert.equal((await checkAttempts(client, 'MRM-1', tampered)).status, 'broken');
   assert.equal(anchors['MRM-1'].n, 3);
   assert.equal((await checkAttempts(client, 'MRM-1', two)).status, 'broken'); // rolled back to 2 entries
+});
+
+// ---- revalidation sweep ---------------------------------------------------------------------
+const approved = (over = {}) => assess(model({ status: 'Approved', ...over }), undefined, policy({ SHARED_TEAM: 'warn' }));
+
+test('the sweep picks approved models with stale evidence, overdue validation or material change, and says why', () => {
+  const stale = approved({ key: 'MRM-7', lastValidated: daysAgo(410) });
+  const overdue = approved({ key: 'MRM-8', tier: 'Tier 2', validationDue: daysAgo(20), lastValidated: daysAgo(100) });
+  const fine = approved({ key: 'MRM-9' });
+  const inValidation = assess(model({ key: 'MRM-10', lastValidated: daysAgo(500) }));
+  assert.deepEqual(sweepReasons(fine, null), []);
+  assert.match(sweepReasons(stale, null)[0].text, /last validated 410 days ago; the limit for Tier 1 is 365 days/);
+  assert.deepEqual(sweepReasons(approved({ key: 'MRM-11' }), { material: true, reasons: ['documentation edited'] }).map((r) => r.code), ['CHANGED_SINCE_APPROVAL']);
+  const plan = planSweep([fine, overdue, stale, inValidation], { today: '2026-12-01' });
+  assert.deepEqual(plan.selected.map((c) => c.key), ['MRM-7', 'MRM-8']); // highest risk first; the model already in validation is left alone
+  assert.equal(plan.scannedApproved, 3);
+  assert.equal(plan.selected[0].findingSeverity, 'High'); // evidence can no longer be relied on
+  assert.equal(plan.selected[1].findingSeverity, 'Medium'); // a little overdue, evidence still inside its limit
+  assert.ok(plan.selected[0].findingSummary.startsWith(SWEEP_MARKER));
+  assert.equal(plan.selected[0].targetDate, '2026-12-31'); // Tier 1: 30 days
+  assert.equal(plan.selected[1].targetDate, '2027-01-30'); // Tier 2: 60 days
+});
+
+test('the sweep is idempotent and bounded: an open sweep finding skips the model, and one run acts on at most three', () => {
+  const again = approved({ key: 'MRM-7', lastValidated: daysAgo(410), findings: [{ key: 'MRM-50', summary: `${SWEEP_MARKER} last validated 410 days ago`, severity: 'High', status: 'Open', open: true }] });
+  const closed = approved({ key: 'MRM-8', lastValidated: daysAgo(410), findings: [{ key: 'MRM-51', summary: `${SWEEP_MARKER} old`, severity: 'High', status: 'Closed', open: false }] });
+  const plan = planSweep([again, closed], { today: '2026-12-01' });
+  assert.deepEqual(plan.selected.map((c) => c.key), ['MRM-8']);
+  assert.match(plan.skipped[0].because, /already has an open revalidation finding \(MRM-50\)/);
+  const many = Array.from({ length: 6 }, (_, i) => approved({ key: `MRM-${20 + i}`, lastValidated: daysAgo(400 + i) }));
+  const big = planSweep(many, { today: '2026-12-01' });
+  assert.equal(big.selected.length, MAX_SWEEP);
+  assert.equal(big.remaining.length, 3);
+  assert.equal(sweepSeverity(approved({ validationDue: daysAgo(120) }), [{ code: 'OVERDUE' }]), 'High'); // more than 90 days overdue
+});
+
+test('a finding opened by the sweep blocks approval like any other finding, whoever asks', () => {
+  const swept = assess(model({ key: 'MRM-7', findings: [finding('MRM-50', 'High')] }), undefined, policy({ SHARED_TEAM: 'warn' }));
+  const gate = evaluateGate(swept, validator());
+  assert.deepEqual(codes(gate.blockers), ['OPEN_HIGH_FINDINGS']);
+  const d = decideApprovalRequest(swept, gate, explainGate(swept, gate), { canComment: true, requesterName: 'Agent user' });
+  assert.equal(d.refused, true);
+  assert.equal(d.sources[0].ref, 'MRM-50');
+});
+
+test('the draft plan page is built from the plan only, escapes text, and says it is not evidence', () => {
+  const steps = planSteps(['STALE_EVIDENCE', 'CHANGED_SINCE_APPROVAL']);
+  assert.equal(steps.length, 5);
+  assert.match(steps[1], /every change recorded since the approval/);
+  const html = buildPlanBody({
+    items: [{ key: 'MRM-7', url: 'https://x/browse/MRM-7', name: 'PD <Scorecard>', tier: 'Tier 1', owner: 'E. K.', reasons: ['last validated 410 days ago; the limit for Tier 1 is 365 days'], findingKey: 'MRM-50', findingUrl: 'https://x/browse/MRM-50', findingSeverity: 'High', targetDate: '2026-12-31', steps }],
+    remaining: [{ key: 'MRM-28', name: 'Haircuts', tier: 'Tier 3', reasons: ['validation was due 2026-11-10, 21 days ago'] }],
+    generatedAt: '2026-12-01T10:00:00Z',
+    requestedBy: { displayName: 'Val' },
+  });
+  assert.match(html, /DRAFT revalidation plan/);
+  assert.match(html, /will not accept this page in a Validation Evidence field/);
+  assert.match(html, /PD &lt;Scorecard&gt;/);
+  assert.match(html, /MRM-50/);
+  assert.match(html, /Also due, not included in this run/);
+  assert.doesNotMatch(html, /undefined/);
+});
+
+// ---- attesting entries that predate signing --------------------------------------------------
+test('an attestation covers the earlier entries with a signed count and fingerprint, without re-signing them', () => {
+  const legacy = { entries: [{ at: '2026-11-30T02:59:00Z', outcome: 'refused', surface: 'rovo' }, { at: '2026-11-30T02:50:00Z', outcome: 'refused', surface: 'mcp' }], total: 2 };
+  let log = appendAttempt(legacy, { at: '2026-11-30T03:42:00Z', outcome: 'refused', surface: 'jira-workflow', by: { displayName: 'TV' } }, MAX_ATTEMPTS, KEY);
+  assert.equal(verifyChain(log, KEY).legacy, 2);
+  const att = makeAttestation(log, { at: '2026-12-01T09:00:00Z', accountId: 'adm', displayName: 'Admin' });
+  assert.equal(att.outcome, 'attested');
+  assert.deepEqual(att.attests, { count: 2, digest: legacyDigest(legacy.entries) });
+  assert.match(att.why, /2 entries recorded before log signing was introduced \(2026-11-30 to 2026-11-30\)/);
+  log = appendAttempt(log, att, MAX_ATTEMPTS, KEY);
+  const v = verifyChain(log, KEY);
+  assert.equal(v.status, 'verified');
+  assert.equal(v.legacy, 0);
+  assert.equal(v.attested, 2);
+  assert.equal(v.attestedBy, 'Admin');
+  // the old entries are still exactly as they were: unsigned, unedited
+  assert.equal(log.entries.filter((e) => !e.hash).length, 2);
+  assert.equal(makeAttestation(log, { at: 'x', displayName: 'Admin' }).attests.count, 2); // could be repeated; nothing to forge
+  assert.equal(makeAttestation(appendAttempt(null, { at: 'a' }, MAX_ATTEMPTS, KEY), { at: 'x' }), null); // nothing unsigned, nothing to attest
+});
+
+test('after attestation, changing or removing an earlier entry breaks the chain; so does a forged attestation', () => {
+  const legacy = { entries: [{ at: '2026-11-30T02:59:00Z', outcome: 'refused', why: 'finding' }, { at: '2026-11-30T02:50:00Z', outcome: 'refused', why: 'finding' }], total: 2 };
+  let log = appendAttempt(legacy, { at: '2026-11-30T03:42:00Z', outcome: 'refused' }, MAX_ATTEMPTS, KEY);
+  log = appendAttempt(log, makeAttestation(log, { at: '2026-12-01T09:00:00Z', displayName: 'Admin' }), MAX_ATTEMPTS, KEY);
+  const edited = JSON.parse(JSON.stringify(log));
+  edited.entries[3].outcome = 'approved';
+  assert.match(verifyChain(edited, KEY).reason, /covered by the attestation was changed or removed/);
+  const removed = { ...log, entries: log.entries.slice(0, 3) };
+  assert.equal(verifyChain(removed, KEY).status, 'broken');
+  const forged = JSON.parse(JSON.stringify(log));
+  forged.entries[3].outcome = 'approved';
+  forged.entries[0].attests.digest = legacyDigest(forged.entries.filter((e) => !e.hash)); // attacker updates the fingerprint...
+  assert.match(verifyChain(forged, KEY).reason, /entry 2 was altered/); // ...but cannot re-sign the attestation
+  // entries signed before attestations existed still verify (the signed text did not change shape)
+  assert.equal(verifyChain(chainOf(3), KEY).status, 'verified');
 });

@@ -54,7 +54,7 @@ modules:
       icon: resource:agent-resource;icon.svg
       conversationStarters:
         - Which Tier 1 models are overdue for validation or missing evidence?
-        - Can the EM FX Vol Surface model be approved? What is blocking it?
+        - Run a revalidation sweep and show me the plan first.
         - What changed on the Swaption SABR Calibrator since it was approved?
       actions:
         - list-model-gaps
@@ -66,6 +66,8 @@ modules:
         - get-gate-policy
         - get-team-context
         - request-approval
+        - plan-revalidation-sweep
+        - run-revalidation-sweep
   rovo:mcp:
     - key: mrm-mcp
       name: Model Risk Gate
@@ -78,6 +80,7 @@ modules:
         - get-gate-policy
         - get-team-context
         - request-approval
+        - plan-revalidation-sweep
   action:
     - key: list-model-gaps
       name: List model inventory gaps
@@ -183,6 +186,34 @@ modules:
           type: string
           required: true
           description: The Jira issue key of the model (for example MRM-12) or part of the model name.
+    - key: plan-revalidation-sweep
+      name: Plan revalidation sweep
+      function: action-plan-sweep
+      actionVerb: GET
+      description: >-
+        Scans approved models for overdue validation, evidence older than the tier
+        limit or material change since approval, and returns which models a sweep
+        would act on and why. Writes nothing.
+      inputs:
+        scope:
+          title: Scope
+          type: string
+          required: false
+          description: Optional. Leave empty for the whole inventory.
+    - key: run-revalidation-sweep
+      name: Run revalidation sweep
+      function: action-run-sweep
+      actionVerb: CREATE
+      description: >-
+        For up to three approved models that need revalidation: opens a finding,
+        moves the model back to In Validation and writes one draft revalidation plan
+        page. Never approves. Only call after the user confirms.
+      inputs:
+        note:
+          title: Note
+          type: string
+          required: false
+          description: Optional. Leave empty.
     - key: request-approval
       name: Request approval
       function: action-request-approval
@@ -282,6 +313,10 @@ modules:
       handler: index.getTeamContext
     - key: action-request-approval
       handler: index.requestApproval
+    - key: action-plan-sweep
+      handler: index.planRevalidationSweep
+    - key: action-run-sweep
+      handler: index.runRevalidationSweep
 resources:
   - key: dashboard
     path: src/frontend/dashboard.jsx

@@ -2,7 +2,7 @@
 // One glance answers three questions: can this model be approved, can YOU approve it, and
 // has anything changed since it was last approved.
 import React, { useEffect, useState } from 'react';
-import ForgeReconciler, { Box, Heading, Inline, Link, Lozenge, ProgressBar, Spinner, Stack, Text, User, xcss } from '@forge/react';
+import ForgeReconciler, { Box, Button, Heading, Inline, Link, Lozenge, ProgressBar, Spinner, Stack, Text, User, xcss } from '@forge/react';
 import { invoke } from '@forge/bridge';
 
 const sevLook = { High: 'removed', Medium: 'moved', Low: 'default' };
@@ -15,7 +15,7 @@ const tones = {
   quiet: xcss({ backgroundColor: 'color.background.neutral', borderRadius: 'border.radius', padding: 'space.150' }),
 };
 const day = (t) => String(t || '').slice(0, 10);
-const surfaceLabel = { 'jira-workflow': 'the Approve button', rovo: 'the Rovo agent', mcp: 'an MCP client', agent: 'an agent tool' };
+const surfaceLabel = { 'jira-workflow': 'the Approve button', rovo: 'the Rovo agent', mcp: 'an MCP client', agent: 'an agent tool', admin: 'this panel (administrator)' };
 const few = (names, max = 3) => (names.length > max ? `${names.length} teams` : names.join(', '));
 
 const Check = ({ ok, warn, label }) => (
@@ -62,9 +62,16 @@ const Changes = ({ c }) => {
 
 const App = () => {
   const [data, setData] = useState(null);
+  const [attesting, setAttesting] = useState(false);
   useEffect(() => {
     invoke('getIssueGate').then(setData);
   }, []);
+  const attest = async () => {
+    setAttesting(true);
+    await invoke('attestAttempts');
+    setData(await invoke('getIssueGate'));
+    setAttesting(false);
+  };
   if (!data) return <Inline space="space.100" alignBlock="center"><Spinner size="small" /><Text size="small" color="color.text.subtle">Checking the gate</Text></Inline>;
   const m = data.model;
   if (!m) return <Text color="color.text.subtle">This work item is not in the model inventory, or you do not have access to it.</Text>;
@@ -196,18 +203,23 @@ const App = () => {
               </Box>
               <Text size="small" color="color.text.subtle">
                 {data.attemptChain.status === 'verified'
-                  ? `${data.attemptChain.signed} signed entr${data.attemptChain.signed === 1 ? 'y' : 'ies'}, each linked to the one before${data.attemptChain.legacy ? `; ${data.attemptChain.legacy} older entr${data.attemptChain.legacy === 1 ? 'y predates' : 'ies predate'} signing` : ''}.`
+                  ? data.attemptChain.legacy
+                    ? `${data.attemptChain.signed} signed entries, each linked to the one before; ${data.attemptChain.legacy} older entr${data.attemptChain.legacy === 1 ? 'y predates' : 'ies predate'} signing.`
+                    : `All ${data.attemptChain.signed + (data.attemptChain.attested || 0)} entries covered: ${data.attemptChain.signed} signed and linked${data.attemptChain.attested ? `, ${data.attemptChain.attested} earlier one${data.attemptChain.attested === 1 ? '' : 's'} attested by ${data.attemptChain.attestedBy} on ${String(data.attemptChain.attestedAt).slice(0, 10)}` : ''}.`
                   : data.attemptChain.status === 'broken'
                     ? `This log was changed outside the app: ${data.attemptChain.reason}.`
                     : `Not verifiable: ${data.attemptChain.reason}.`}
               </Text>
             </Inline>
           )}
+          {data.attemptChain && data.attemptChain.status === 'verified' && data.attemptChain.legacy > 0 && data.viewerIsAdmin && (
+            <Button appearance="subtle" onClick={attest} isDisabled={attesting}>{attesting ? 'Attesting' : `Attest the ${data.attemptChain.legacy} earlier entr${data.attemptChain.legacy === 1 ? 'y' : 'ies'}`}</Button>
+          )}
           {m.attempts.entries.slice(0, 5).map((e) => (
             <Stack key={`${e.at}-${e.surface}`} space="space.025">
               <Inline space="space.100" alignBlock="center">
                 <Box xcss={fixed}>
-                  <Lozenge appearance={e.outcome === 'refused' ? 'removed' : e.outcome === 'approved' ? 'success' : 'inprogress'}>{e.outcome === 'refused' ? 'Refused' : e.outcome === 'approved' ? 'Approved' : 'Requested'}</Lozenge>
+                  <Lozenge appearance={e.outcome === 'refused' ? 'removed' : e.outcome === 'approved' ? 'success' : e.outcome === 'attested' ? 'default' : 'inprogress'}>{e.outcome === 'refused' ? 'Refused' : e.outcome === 'approved' ? 'Approved' : e.outcome === 'attested' ? 'Attested' : 'Requested'}</Lozenge>
                 </Box>
                 <Text size="small" weight="medium">{`${(e.by && e.by.displayName) || 'Unknown'} via ${surfaceLabel[e.surface] || e.surface}`}</Text>
               </Inline>

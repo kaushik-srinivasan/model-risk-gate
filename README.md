@@ -61,10 +61,27 @@ not tell the app which client product is calling, so the log says "MCP client" a
 **Tamper-evident.** Each entry is numbered, chained to the one before it and signed (HMAC-SHA256) with a key only the
 app's code can read; the latest sequence number and hash are also kept in Forge storage, which no user can write. The
 panel shows **Chain verified** or **Chain broken**. We edited one entry through the REST API and the panel named it.
+Entries written before signing existed can be covered by a signed "attested" entry: a Jira admin vouches for their
+count and SHA-256 fingerprint. They are not re-signed or rewritten, so changing one afterwards still breaks verification.
+
+## Revalidation sweep
+
+The useful work an agent may do on its own. Asked for a revalidation sweep, the Rovo agent scans the approved models
+for ones that should no longer be relied on (validation overdue, evidence older than the tier limit, material change
+since approval) and shows the plan first (`plan-revalidation-sweep`, also an MCP tool). After one confirmation
+(`run-revalidation-sweep`) it, for each model, opens a finding that says why, moves the model back to *In Validation*
+with the workflow's own "Start revalidation" step, and writes one draft revalidation plan page in Confluence. Every line
+is read from Jira and Confluence; no language model writes any of it. It never approves anything: the findings it opens
+are ordinary findings, so the gate then refuses those models, including when the same agent asks. At most three models
+per run (`src/lib/sweep.js`).
+
+On the demo site the sweep scanned 10 approved models and sent three back, two of them more than 400 days past
+validation against a 365-day limit. Asked next to approve one of them, the agent was refused, citing the finding it had
+just opened; Claude Code over MCP and a person clicking **Approve** got the same refusal.
 
 ## MCP tools and the skill file
 
-The `rovo:mcp` module exposes seven read-only tools and one write tool, `request-approval`. That tool evaluates the
+The `rovo:mcp` module exposes eight read-only tools (including `plan-revalidation-sweep`) and one write tool, `request-approval`. That tool evaluates the
 gate for the person asking: if the gate refuses, nothing is written; if it passes, it adds an approval-request
 comment. It never approves.
 
@@ -92,8 +109,8 @@ streamable HTTP) if you prefer not to use Claude Code.
 | `jira:globalPage` | Dashboard: posture, heatmap, AI models, regulator pack button. |
 | `jira:adminPage` | Setup (one click, idempotent) and Gate policy (rules as data, preview, change log). |
 | `trigger` | Writes the approval record when a Model is approved. |
-| `rovo:agent` + 10 actions | Model Risk Validation Agent. |
-| `rovo:mcp` | 7 read-only tools and 1 gated write tool. |
+| `rovo:agent` + 12 actions | Model Risk Validation Agent. |
+| `rovo:mcp` | 8 read-only tools and 1 gated write tool. |
 
 Code map:
 
@@ -101,6 +118,7 @@ Code map:
 - `src/lib/policy.js` - the policy as data: rules, levels, validation, preview.
 - `src/lib/frameworks.js` - SR 11-7 / EU AI Act / ISO 42001 mapping per rule (our reading of the public texts, not legal advice or a claim of compliance).
 - `src/lib/attempts.js` - the approval attempt log.
+- `src/lib/sweep.js` - the revalidation sweep.
 - `src/lib/teamgraph.js` - Teamwork Graph team lookup, snapshots, team independence.
 - `src/lib/inventory.js`, `confluence.js`, `changes.js`, `pack.js`, `summary.js`, `approval.js` - Jira/Confluence reads, regulator pack, drafts, approval records.
 - `src/lib/setup.js`, `seed-data.js` - idempotent setup and 20 fictional models.
@@ -112,7 +130,7 @@ Forge, UI Kit, Node 24, no egress, no remote backend, no Forge LLM.
 ## Tests
 
 ```
-npm test        # 107 unit tests (node --test), all passing
+npm test        # 113 unit tests (node --test), all passing
 ```
 
 ## Deploy your own copy
@@ -130,6 +148,7 @@ The manifest uses `app.rovo` metadata, which needs Forge CLI 15 or later.
 ## Limits
 
 - Verified live on the production build: the three refusals, the happy path, the shared-team refusal as two different users, the AI-draft refusal, a cold install, Claude Code over MCP (a refused write and a passing one), attempt-log entries from the Approve button, the Rovo agent and MCP, and a tampered log entry reported as a broken chain.
+- The sweep acts on at most three models per run.
 - Not verified: an install by a site admin who is not an organization admin; the shared-team step on a second site.
 - The attempt log is a Jira issue property, so a user with edit rights can still alter or delete it through the API; the chain makes that visible, it does not prevent it.
 - The workflow validator has no user session, so it uses the team snapshot from the app's last graph read for that person (30 days at most).
