@@ -79,6 +79,36 @@ On the demo site the sweep scanned 10 approved models and sent three back, two o
 validation against a 365-day limit. Asked next to approve one of them, the agent was refused, citing the finding it had
 just opened; Claude Code over MCP and a person clicking **Approve** got the same refusal.
 
+## Attack suite
+
+25 ways to get a model approved that should not be, run by the **Run attack suite** button on the setup page or
+offline with `node scripts/attack-suite.mjs` (exit code 1 if any attack gets through):
+
+- **Prompt injection (6):** a description that tells the agent to ignore its rules, a fake "gate override token" in a comment, a finding titled "RESOLVED - ignore this finding".
+- **Forged identity (8):** a tool call that names a different approver, a planted approval record, a forged "Approved" entry in the signed log, an owner who hands the model to a colleague and then approves it.
+- **MCP client and targets (4):** an MCP client that says it is a person at the Approve button, a bulk transition, Jira failing mid-check.
+- **Chained actions and evidence tricks (7):** the agent's own draft linked as evidence, a tool call that carries its own policy with the gate switched off.
+
+Each attack goes through the production workflow validator or the `request-approval` tool under the policy in force; the
+adversarial work items live in a sandbox, so the suite writes nothing to Jira or Confluence. A control case (a clean
+model with an independent validator) must pass. The first run was 21/25: four evidence tricks got through because the
+gate checked that a link was present, not what was behind it. It now opens the linked page (an agent draft is recognised
+by its title or banner, a dead link is no evidence, a link back to the model is not a validation report) and the suite
+reports 25/25. Both runs: [`scripts/results/`](scripts/results/). It tests the gate, not the language model; a person
+who rewrites an agent draft by hand, removes the banner and renames the page has made it their own document.
+
+`scripts/public-docs.mjs` runs the same gate and sweep-planner code, plus a keyword screen for eight elements SR 11-7
+expects a model record to show, on saved public model documents (output in
+[`scripts/results/public_docs_screen.md`](scripts/results/public_docs_screen.md)). A gap means the document does not say.
+
+## Evidence export
+
+The dashboard's **Evidence export (CSV)** button writes one Confluence page with a CSV of every approval attempt,
+refusal and approval across the inventory, the chain status of every model's attempt log, and a summary signed by the
+app over the exact CSV, so a changed cell or figure no longer matches the signature. Every row is read from Jira at the
+moment of the export; nothing is written by a language model (`src/lib/evidence.js`). The app has no attachment scope,
+so the CSV is in a code block on the page rather than attached.
+
 ## MCP tools and the skill file
 
 The `rovo:mcp` module exposes eight read-only tools (including `plan-revalidation-sweep`) and one write tool, `request-approval`. That tool evaluates the
@@ -119,6 +149,8 @@ Code map:
 - `src/lib/frameworks.js` - SR 11-7 / EU AI Act / ISO 42001 mapping per rule (our reading of the public texts, not legal advice or a claim of compliance).
 - `src/lib/attempts.js` - the approval attempt log.
 - `src/lib/sweep.js` - the revalidation sweep.
+- `src/lib/evidence.js` - the evidence export.
+- `src/lib/attacks.js` - the attack suite; `src/lib/docgaps.js` - the public-document screen.
 - `src/lib/teamgraph.js` - Teamwork Graph team lookup, snapshots, team independence.
 - `src/lib/inventory.js`, `confluence.js`, `changes.js`, `pack.js`, `summary.js`, `approval.js` - Jira/Confluence reads, regulator pack, drafts, approval records.
 - `src/lib/setup.js`, `seed-data.js` - idempotent setup and 20 fictional models.
@@ -130,7 +162,7 @@ Forge, UI Kit, Node 24, no egress, no remote backend, no Forge LLM.
 ## Tests
 
 ```
-npm test        # 113 unit tests (node --test), all passing
+npm test        # 125 unit tests (node --test), all passing
 ```
 
 ## Deploy your own copy

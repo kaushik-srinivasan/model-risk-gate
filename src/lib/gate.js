@@ -236,6 +236,8 @@ export function evaluateGate(model, actor, policy) {
   }
   if (!model.evidenceUrl) {
     add('MISSING_EVIDENCE', 'no validation evidence attached (the Validation Evidence field is empty)', 'No validation evidence is attached');
+  } else if (model.evidenceProblem && EVIDENCE_PROBLEMS[model.evidenceProblem]) {
+    add('MISSING_EVIDENCE', EVIDENCE_PROBLEMS[model.evidenceProblem], 'The linked validation evidence is not a validation report');
   } else if (model.evidenceIsDraft) {
     add('EVIDENCE_IS_DRAFT', 'the Validation Evidence field points to an agent draft, which does not count as validation evidence');
   }
@@ -271,6 +273,26 @@ export function evaluateGate(model, actor, policy) {
   }
   return { ok: blockers.length === 0, blockers, warnings };
 }
+
+/**
+ * Pure: why a filled-in Validation Evidence field still is not a validation report, or null.
+ * 'self-doc' = it is the model's own documentation page; 'self-issue' = it is the model's own work item.
+ */
+export function evidenceProblemOf({ key, evidenceUrl, documentationUrl }) {
+  if (!evidenceUrl) return null;
+  const norm = (u) => String(u || '').trim().toLowerCase().replace(/[#?].*$/, '').replace(/\/+$/, '');
+  const pageId = (u) => (/\/pages\/(\d+)/.exec(u || '') || /pageid=(\d+)/i.exec(u || '') || [])[1] || null;
+  const e = norm(evidenceUrl);
+  if (documentationUrl && (e === norm(documentationUrl) || (pageId(evidenceUrl) && pageId(evidenceUrl) === pageId(documentationUrl)))) return 'self-doc';
+  if (key && new RegExp(`/browse/${String(key).toLowerCase()}$`).test(e)) return 'self-issue';
+  return null;
+}
+
+export const EVIDENCE_PROBLEMS = {
+  'self-doc': 'the Validation Evidence field points to the model\'s own documentation page, which is not a validation report',
+  'self-issue': 'the Validation Evidence field points to the model\'s own work item, which is not a validation report',
+  unreadable: 'the page linked in the Validation Evidence field could not be opened (deleted, restricted, or it never existed)',
+};
 
 /** Bucket used by the heatmap columns. */
 export function validationBucket(model, now = today()) {

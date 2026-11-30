@@ -53,9 +53,9 @@ const brief = (m) => ({
 
 const INDEPENDENCE_NOTE = `Approval must be made by an independent validator: someone in the "${VALIDATOR_ROLE}" project role who is not the model's owner. Team membership from Atlassian Teamwork Graph is checked too: sharing a team with the owner is a warning or a refusal, depending on the site's policy. The Jira workflow enforces this.`;
 
-async function guard(context, fn) {
+async function guard(context, fn, given) {
   // One client per invocation: nothing site-specific survives in module scope.
-  const client = makeForgeClient();
+  const client = given || makeForgeClient();
   try {
     // Actions may run in the Confluence installation's context: pick up the published keys and policy.
     await client.useReportingContext();
@@ -297,7 +297,10 @@ export const getTeamContext = (payload, context) =>
  * PERSON (findings, evidence, AI checks, independence, team context). Refused -> nothing is
  * written. Passed -> one comment is added to the work item; the model is never approved here.
  */
-export const requestApproval = (payload, context) =>
+export const requestApproval = (payload, context) => requestApprovalIn(undefined, payload, context);
+
+/** The request-approval tool itself, against the given client (Forge in production, the sandbox in the attack suite). */
+export const requestApprovalIn = (given, payload, context) =>
   guard(context, async (client) => {
     const { model, problem } = await resolveModel(client, payload.model);
     if (problem) return problem;
@@ -320,7 +323,7 @@ export const requestApproval = (payload, context) =>
     });
     await log('requested');
     return { ...rest, written: true, attemptLogged: true, loggedAs: SURFACES[surface], commentId: posted.id, requestedBy: requesterName, note: 'An approval request was recorded as a comment on the work item. The model is NOT approved: a validator must use the Approve transition in Jira.' };
-  });
+    }, given);
 
 // ---- Revalidation sweep: useful work the agent may do before the gate ever comes into it ----------
 

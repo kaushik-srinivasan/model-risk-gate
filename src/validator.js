@@ -10,8 +10,10 @@ import { evaluateGate, explainGate } from './lib/gate.js';
 import { makeAttempt, recordAttempt } from './lib/attempts.js';
 import { displayName } from './lib/inventory.js';
 
-export async function approvalGate(args) {
-  const client = makeForgeClient();
+export const approvalGate = (args) => approvalGateIn(makeForgeClient(), args);
+
+/** The validator itself, against the given client (Forge in production, the sandbox in the attack suite). */
+export async function approvalGateIn(client, args) {
   try {
     // "Is this a Model?" is decided from the work item itself, never from our own inventory query.
     const issue = await client.jira('GET', `/rest/api/3/issue/${args.issue.id || args.issue.key}?fields=issuetype`);

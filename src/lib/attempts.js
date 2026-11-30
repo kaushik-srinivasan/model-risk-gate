@@ -122,7 +122,7 @@ export function verifyChain(stored, key, anchor = null) {
   if (firstUnsigned >= 0 && list.slice(firstUnsigned).some((e) => e && e.hash)) return broken('an unsigned entry sits inside the signed chain');
   for (let i = 0; i < signed.length; i += 1) {
     const e = signed[i];
-    if (signAttempt(e, e.prev, key) !== e.hash) return broken(`entry ${e.n} was altered`);
+    if (signAttempt(e, e.prev, key) !== e.hash) return broken(`entry ${e.n} was altered (now reads: ${OUTCOMES[e.outcome] || e.outcome}, ${(e.by && e.by.displayName) || 'unknown'}, ${String(e.at || '').slice(0, 16).replace('T', ' ')} UTC)`);
     const older = signed[i + 1];
     if (older && (e.prev !== older.hash || e.n !== older.n + 1)) return broken(`an entry is missing or out of order before entry ${e.n}`);
   }

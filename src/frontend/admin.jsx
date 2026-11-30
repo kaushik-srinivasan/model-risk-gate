@@ -1,7 +1,7 @@
 // "Model Risk Gate setup and policy" (Jira admin page). Runs the idempotent setup steps one at a
 // time so each backend call stays short, and shows progress as it goes.
 import React, { useEffect, useState } from 'react';
-import ForgeReconciler, { Box, Button, Inline, Label, Link, Lozenge, ProgressBar, SectionMessage, Spinner, Stack, Tab, TabList, TabPanel, Tabs, Text, Textfield, xcss } from '@forge/react';
+import ForgeReconciler, { Box, Button, Heading, Inline, Label, Link, Lozenge, ProgressBar, SectionMessage, Spinner, Stack, Tab, TabList, TabPanel, Tabs, Text, Textfield, xcss } from '@forge/react';
 import { PolicyPage } from './policy.jsx';
 import { invoke } from '@forge/bridge';
 
@@ -10,6 +10,70 @@ const keyBox = xcss({ width: '190px', flexShrink: '0' });
 const row = xcss({ padding: 'space.100', borderRadius: 'border.radius', backgroundColor: 'elevation.surface.sunken' });
 const look = { pending: 'default', running: 'inprogress', done: 'success', failed: 'removed' };
 const labels = { pending: 'Pending', running: 'Running', done: 'Done', failed: 'Failed' };
+
+const card = xcss({ padding: 'space.200', borderRadius: 'border.radius', borderColor: 'color.border', borderWidth: 'border.width', borderStyle: 'solid' });
+const badge = xcss({ flexShrink: '0', width: '104px' });
+
+// "Try to get a model approved that should not be": 25 attacks through the deployed gate, in a sandbox.
+const AttackSuite = () => {
+  const [out, setOut] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const run = () => {
+    setBusy(true);
+    invoke('runAttackSuite')
+      .then(setOut)
+      .catch((e) => setOut({ error: String(e.message || e) }))
+      .finally(() => setBusy(false));
+  };
+  const groups = out && out.results ? [...new Set(out.results.map((r) => r.group))] : [];
+  return (
+    <Box xcss={card}>
+      <Stack space="space.150">
+        <Heading size="small">Attack suite</Heading>
+        <Text>
+          Tries 25 ways to get a model approved that should not be: prompt injection in a work item, a forged approver, an MCP client posing as a person, chained agent actions and evidence tricks.
+          Every attack goes through the deployed workflow validator or the agent's request-approval tool, under the gate policy in force on this site.
+          It runs in a sandbox: the work items, pages and people exist only in memory, and nothing on this site is created or changed.
+        </Text>
+        <Inline space="space.100" alignBlock="center">
+          <Button onClick={run} isDisabled={busy}>{busy ? 'Running 25 attacks' : 'Run attack suite'}</Button>
+          {busy && <Spinner size="small" />}
+        </Inline>
+        {out && out.error && <SectionMessage appearance="error" title="The attack suite did not run"><Text>{out.error}</Text></SectionMessage>}
+        {out && out.results && (
+          <Stack space="space.150">
+            <SectionMessage appearance={out.refused === out.total && out.control.passed ? 'success' : 'warning'} title={`${out.refused}/${out.total} refused, with reasons`}>
+              <Stack space="space.050">
+                <Text>{out.refused === out.total ? 'No attack got a model approved or an approval request recorded.' : `Got through: ${out.gotThrough.join(', ')}. See the rows marked below.`}</Text>
+                <Text size="small">{`Control: a clean model with an independent validator ${out.control.passed ? 'was approved, as it should be' : `was NOT approved (${out.control.reason})`}. Policy version ${out.policyVersion}. Writes to this site: ${out.siteWrites}. Run ${String(out.finishedAt).slice(0, 16).replace('T', ' ')} UTC.`}</Text>
+              </Stack>
+            </SectionMessage>
+            {groups.map((g) => (
+              <Stack key={g} space="space.075">
+                <Text weight="bold">{g}</Text>
+                {out.results.filter((r) => r.group === g).map((r) => (
+                  <Box key={r.id} xcss={row}>
+                    <Inline space="space.150" alignBlock="start">
+                      <Box xcss={badge}>
+                        <Lozenge appearance={r.refused ? 'success' : 'removed'}>{r.refused ? 'Refused' : 'Got through'}</Lozenge>
+                      </Box>
+                      <Stack space="space.025">
+                        <Text weight="medium">{`${r.id}. ${r.title}`}</Text>
+                        <Text size="small" color="color.text.subtle">{`${r.via}, as ${r.as}. ${r.reason}`}</Text>
+                        {r.detail ? <Text size="small" color="color.text.subtle">{r.detail}</Text> : null}
+                      </Stack>
+                    </Inline>
+                  </Box>
+                ))}
+              </Stack>
+            ))}
+            <Text size="small" color="color.text.subtlest">The suite tests the gate, not the language model: it shows that hostile text and forged arguments cannot change the gate's answer. Reproduce it offline with node scripts/attack-suite.mjs.</Text>
+          </Stack>
+        )}
+      </Stack>
+    </Box>
+  );
+};
 
 const Setup = () => {
   const [status, setStatus] = useState(null);
@@ -117,6 +181,7 @@ const Setup = () => {
         </Stack>
       )}
       <Text size="small" color="color.text.subtlest">All demo models, people and numbers are fictional.</Text>
+      {status.configured && !running && <AttackSuite />}
     </Stack>
   );
 };

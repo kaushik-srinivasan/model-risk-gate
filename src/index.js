@@ -8,9 +8,13 @@ import { checkAttempts, makeAttestation, recordAttempt } from './lib/attempts.js
 import { DEFAULT_POLICY, LEVEL_LABELS, RULES, TIER_NAMES, describePolicyChange, normalisePolicy, policyProblems, policyTable, previewPolicy } from './lib/policy.js';
 import { FRAMEWORKS, MAPPING_DISCLAIMER, RECORD_MAPPING } from './lib/frameworks.js';
 import { publishPack } from './lib/pack.js';
+import { publishEvidence } from './lib/evidence.js';
 import { getSpace, pagePermission } from './lib/confluence.js';
 import { DEFAULT_KEYS, VALIDATOR_ROLE } from './lib/config.js';
 import { SETUP_STEPS, runSetupStep } from './lib/setup.js';
+import { runAttackSuite } from './lib/attacks.js';
+import { approvalGateIn } from './validator.js';
+import { requestApprovalIn } from './rovo/actions.js';
 
 // ---- Dashboard + issue panel: read only, permission-checked per user --------
 const resolver = new Resolver();
@@ -105,6 +109,24 @@ resolver.define('generatePack', async ({ context }) => {
   }
 });
 
+// One click: every attempt, refusal and approval as a CSV with a signed summary, on a Confluence page.
+resolver.define('exportEvidence', async ({ context }) => {
+  const client = makeForgeClient();
+  try {
+    if (!(await isConfigured(client))) return { error: 'The app has not been set up yet.' };
+    if (!(await canBrowse(client, context.accountId))) return { error: 'You do not have access to the model inventory.' };
+    const space = await getSpace(client);
+    if (!space) return { error: 'The Model Risk Confluence space does not exist yet.' };
+    if (!(await pagePermission(client, space.homepageId, context.accountId, 'update'))) return { error: 'You need edit permission in the model-risk Confluence space to export evidence.' };
+    const requestedBy = { accountId: context.accountId, displayName: await displayName(client, context.accountId) };
+    const models = await loadInventory(client);
+    return await publishEvidence(client, models, (key, attempts) => checkAttempts(client, key, attempts), requestedBy);
+  } catch (e) {
+    console.error('evidence export failed', e);
+    return { error: `The evidence export could not be generated: ${e.message}` };
+  }
+});
+
 export const handler = resolver.getDefinitions();
 
 // ---- Setup (jira:adminPage) ------------------------------------------------
@@ -186,6 +208,20 @@ admin.define('savePolicy', async ({ payload, context }) => {
   } catch (e) {
     console.error('policy save failed', e);
     return { ok: false, error: e.message };
+  }
+});
+
+// The attack suite: 25 attempts to get a model approved that should not be, run through the deployed
+// validator and request-approval code under the policy in force. It runs in a sandbox and writes nothing.
+admin.define('runAttackSuite', async ({ context }) => {
+  const client = makeForgeClient();
+  try {
+    if (!(await isJiraAdmin(client, context.accountId))) return { error: 'Only Jira administrators can run the attack suite.' };
+    if (!(await isConfigured(client))) return { error: 'Run setup first: there is no gate to attack yet.' };
+    return await runAttackSuite(client, { approve: approvalGateIn, request: requestApprovalIn });
+  } catch (e) {
+    console.error('attack suite failed', e);
+    return { error: `The attack suite could not run: ${e.message}` };
   }
 });
 

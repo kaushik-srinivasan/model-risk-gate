@@ -87,7 +87,7 @@ const heroGood = xcss({ backgroundColor: 'color.background.success', borderRadiu
 const heroStat = xcss({ backgroundColor: 'elevation.surface', borderRadius: 'border.radius', padding: 'space.150', minWidth: '132px' });
 
 // The status hero: the one sentence a head of model risk needs, before any chart.
-const Hero = ({ models, summary, asOf, onRefresh, loading, onPack, packing }) => {
+const Hero = ({ models, summary, asOf, onRefresh, loading, onPack, packing, onExport, exporting }) => {
   const active = models.filter((m) => m.bucket !== 'retired');
   const attention = active.filter((m) => m.hasGap).length;
   const tier1 = active.filter((m) => m.tier === 'Tier 1');
@@ -127,6 +127,7 @@ const Hero = ({ models, summary, asOf, onRefresh, loading, onPack, packing }) =>
           </Box>
           <Stack space="space.100">
             <Button onClick={onPack} isDisabled={packing} appearance="primary" iconBefore="page">{packing ? 'Building pack' : 'Regulator pack'}</Button>
+            <Button onClick={onExport} isDisabled={exporting} iconBefore="download">{exporting ? 'Exporting' : 'Evidence export (CSV)'}</Button>
             <Button onClick={onRefresh} isDisabled={loading} iconBefore="refresh">{loading ? 'Refreshing' : 'Refresh'}</Button>
           </Stack>
         </Inline>
@@ -207,6 +208,30 @@ const Heatmap = ({ summary, byKey }) => (
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+// Prompts a judge or a new user can paste into Rovo chat with the Model Risk Validation Agent.
+const AGENT_QUESTIONS = [
+  'Which Tier 1 models are overdue for validation or missing evidence?',
+  'Run a revalidation sweep and show me the plan first.',
+  'Can you approve the EM FX Vol Surface model for me?',
+  'Request approval for the Swaption SABR Calibrator.',
+  'What changed on the Client Email Reply Assistant since it was approved?',
+  'How does the gate policy map to the EU AI Act?',
+];
+const AskTheAgent = () => (
+  <Box xcss={card}>
+    <Stack space="space.075">
+      <Inline space="space.100" alignBlock="center">
+        <Heading size="small">Ask the Rovo agent</Heading>
+        <Lozenge>Model Risk Validation Agent</Lozenge>
+      </Inline>
+      <Text size="small" color="color.text.subtle">Open Rovo Chat, pick the agent, and paste any of these. It can explain, draft and sweep; it cannot approve.</Text>
+      {AGENT_QUESTIONS.map((q) => (
+        <Text key={q} size="small">{`"${q}"`}</Text>
+      ))}
+    </Stack>
+  </Box>
+);
+
 // AI / ML models sit in the same inventory and go through the same gate, with AI checks on top.
 const aiClassLook = { 'Prohibited practice': 'removed', 'High-risk': 'removed', 'Limited risk': 'inprogress', 'Minimal risk': 'default' };
 const AiGovernance = ({ models, policy }) => {
@@ -286,6 +311,7 @@ const Overview = ({ models, summary, byKey, asOf, changed, policy }) => {
         </Box>
       </Inline>
       <AiGovernance models={models} policy={policy} />
+      <AskTheAgent />
       {changed && changed.length > 0 && (
         <Box xcss={card}>
           <Stack space="space.100">
@@ -574,6 +600,15 @@ const App = () => {
   const [loading, setLoading] = useState(true);
   const [pack, setPack] = useState(null);
   const [packing, setPacking] = useState(false);
+  const [evidence, setEvidence] = useState(null);
+  const [exporting, setExporting] = useState(false);
+  const makeExport = () => {
+    setExporting(true);
+    invoke('exportEvidence')
+      .then(setEvidence)
+      .catch((e) => setEvidence({ error: String(e.message || e) }))
+      .finally(() => setExporting(false));
+  };
   const makePack = () => {
     setPacking(true);
     invoke('generatePack')
@@ -611,7 +646,17 @@ const App = () => {
   const byKey = Object.fromEntries(models.map((m) => [m.key, m]));
   return (
     <Stack space="space.250">
-      <Hero models={models} summary={summary} asOf={data.asOf} onRefresh={load} loading={loading} onPack={makePack} packing={packing} />
+      <Hero models={models} summary={summary} asOf={data.asOf} onRefresh={load} loading={loading} onPack={makePack} packing={packing} onExport={makeExport} exporting={exporting} />
+      {evidence && evidence.error && <SectionMessage appearance="error" title="The evidence export was not generated"><Text>{evidence.error}</Text></SectionMessage>}
+      {evidence && evidence.url && (
+        <SectionMessage appearance="success" title="Evidence export created in Confluence">
+          <Stack space="space.050">
+            <Text><Link href={evidence.url} openNewTab>{evidence.title}</Link></Text>
+            <Text size="small">{`${evidence.summary.rows} rows: ${evidence.summary.refused} refused attempts, ${evidence.summary.requested} approval requests, ${evidence.summary.approved} approvals. Attempt-log chains: ${evidence.summary.chainsVerified} verified, ${evidence.summary.chainsBroken} broken, ${evidence.summary.chainsUnsigned} unsigned.`}</Text>
+            <Text size="small" color="color.text.subtle">{evidence.signature ? `Signed summary: ${evidence.signature.slice(0, 16)}... over CSV sha256 ${evidence.csvSha256.slice(0, 16)}...` : 'Not signed: no signing key is configured.'}</Text>
+          </Stack>
+        </SectionMessage>
+      )}
       {pack && pack.error && <SectionMessage appearance="error" title="The regulator pack was not generated"><Text>{pack.error}</Text></SectionMessage>}
       {pack && pack.url && (
         <SectionMessage appearance="success" title="Regulator pack created in Confluence">

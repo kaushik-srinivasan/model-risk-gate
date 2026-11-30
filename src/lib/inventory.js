@@ -3,7 +3,7 @@
 // (src/lib/forge-client.js) or the plain REST client used by scripts/seed.mjs.
 import { APPROVAL_PROPERTY, ATTEMPTS_PROPERTY, DRAFTS_PROPERTY, FIELDS, ISSUE_TYPES, LINK_TYPE, MARKER_PROPERTY, REQUIRED_FIELD_COUNT, VALIDATOR_ROLE } from './config.js';
 import { DEFAULT_POLICY } from './policy.js';
-import { assess, ownerHistory } from './gate.js';
+import { assess, evidenceProblemOf, ownerHistory } from './gate.js';
 import { pageIdFromUrl } from './confluence.js';
 import { changesSince } from './changes.js';
 
@@ -82,7 +82,7 @@ export async function loadInventory(client) {
   const [f, base, { projectKey }, policy] = await Promise.all([resolveFields(client), siteUrl(client), client.keys(), getPolicy(client)]);
   const fieldList = ['summary', 'status', 'issuetype', 'issuelinks', 'updated', 'created', ...Object.values(f)];
   const jql = `project = "${projectKey}" AND issuetype in ("${ISSUE_TYPES.model.name}", "${ISSUE_TYPES.finding.name}") ORDER BY key ASC`;
-  const issues = await searchAll(client, jql, fieldList, [DRAFTS_PROPERTY, APPROVAL_PROPERTY]);
+  const issues = await searchAll(client, jql, fieldList, [DRAFTS_PROPERTY, APPROVAL_PROPERTY, ATTEMPTS_PROPERTY]);
 
   const findingsByKey = {};
   for (const i of issues.filter((x) => x.fields.issuetype.name === ISSUE_TYPES.finding.name)) {
@@ -124,10 +124,12 @@ export async function loadInventory(client) {
       lastValidated: i.fields[f.lastValidated] || null,
       evidenceUrl,
       evidenceIsDraft: !!evidenceUrl && (draftPageIds.has(String(pageIdFromUrl(evidenceUrl))) || /draft/i.test(evidenceUrl)),
+      evidenceProblem: evidenceProblemOf({ key: i.key, evidenceUrl, documentationUrl: i.fields[f.documentation] || null }),
       documentationUrl: i.fields[f.documentation] || null,
       aiRiskClass: f.aiRiskClass ? opt(i.fields[f.aiRiskClass]) : null,
       aiImpactAssessmentUrl: f.aiImpactAssessment ? i.fields[f.aiImpactAssessment] || null : null,
       approval: i.properties?.[APPROVAL_PROPERTY] || null,
+      attempts: i.properties?.[ATTEMPTS_PROPERTY] || null,
       findings,
     }, undefined, policy);
   });
@@ -168,6 +170,8 @@ export async function loadModelDirect(client, idOrKey) {
   const draftPageIds = new Set([...(i.properties?.[DRAFTS_PROPERTY]?.pageIds || []).map(String), ...otherDrafts]);
   const evidenceUrl = i.fields[f.evidence] || null;
   const ownerUser = i.fields[f.ownerUser] || null;
+  // The page behind the link is looked at too: the draft list on the work item can be deleted by anyone who can edit it.
+  const seen = await inspectEvidencePage(client, base, evidenceUrl);
   const model = assess({
     key: i.key,
     url: `${base}/browse/${i.key}`,
@@ -182,7 +186,8 @@ export async function loadModelDirect(client, idOrKey) {
     validationDue: i.fields[f.validationDue] || null,
     lastValidated: i.fields[f.lastValidated] || null,
     evidenceUrl,
-    evidenceIsDraft: !!evidenceUrl && (draftPageIds.has(String(pageIdFromUrl(evidenceUrl))) || /draft/i.test(evidenceUrl)),
+    evidenceIsDraft: !!evidenceUrl && (draftPageIds.has(String(pageIdFromUrl(evidenceUrl))) || /draft/i.test(evidenceUrl) || seen.agentDraft),
+    evidenceProblem: evidenceProblemOf({ key: i.key, evidenceUrl, documentationUrl: i.fields[f.documentation] || null }) || (seen.unreadable ? 'unreadable' : null),
     documentationUrl: i.fields[f.documentation] || null,
     aiRiskClass: f.aiRiskClass ? opt(i.fields[f.aiRiskClass]) : null,
     aiImpactAssessmentUrl: f.aiImpactAssessment ? i.fields[f.aiImpactAssessment] || null : null,
@@ -191,6 +196,26 @@ export async function loadModelDirect(client, idOrKey) {
     findings,
   }, undefined, policy);
   return withOwnerHistory(client, model);
+}
+
+/** The text the agent puts on every draft it publishes (src/lib/summary.js). */
+export const AGENT_DRAFT_MARK = 'Drafted by the Model Risk Validation Agent';
+
+/**
+ * Looks at the Confluence page behind an evidence link ON THIS SITE: is it an agent draft (by its
+ * title or the agent's banner), and can it be opened at all? Links to other sites are not inspected.
+ */
+export async function inspectEvidencePage(client, base, evidenceUrl) {
+  const id = pageIdFromUrl(evidenceUrl);
+  if (!id || !client.conf || !String(evidenceUrl).toLowerCase().startsWith(`${String(base).toLowerCase()}/wiki/`)) return { agentDraft: false, unreadable: false };
+  try {
+    const page = await client.conf('GET', `/wiki/api/v2/pages/${id}?body-format=storage`);
+    const body = String((page.body && page.body.storage && page.body.storage.value) || '');
+    return { agentDraft: /^\s*\[?draft\]?/i.test(page.title || '') || body.includes(AGENT_DRAFT_MARK), unreadable: false };
+  } catch (e) {
+    // 404 / 403: the link goes nowhere the app can read. Any other failure (rate limit, outage) is not held against the model.
+    return { agentDraft: false, unreadable: /-> 40[34]\b/.test(String(e.message)) || e.status === 404 || e.status === 403 };
+  }
 }
 
 /** Finds one model by issue key ("MRM-12") or by a fragment of its name. */

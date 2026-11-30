@@ -7,7 +7,7 @@
   "scripts": {
     "lint": "eslint src/**/*",
     "seed": "node scripts/seed.mjs",
-    "test": "node --test tests/gate.test.mjs tests/policy.test.mjs tests/review2.test.mjs tests/changes.test.mjs tests/explain.test.mjs tests/r3.test.mjs"
+    "test": "node --test tests/gate.test.mjs tests/policy.test.mjs tests/review2.test.mjs tests/changes.test.mjs tests/explain.test.mjs tests/r3.test.mjs tests/attacks.test.mjs"
   },
   "devDependencies": {
     "eslint": "^8.56.0",

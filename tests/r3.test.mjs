@@ -13,6 +13,7 @@ import { MODELS } from '../src/lib/seed-data.js';
 import { FIELDS, REQUIRED_FIELD_COUNT } from '../src/lib/config.js';
 import { MAX_SWEEP, SWEEP_MARKER, buildPlanBody, planSteps, planSweep, sweepReasons, sweepSeverity } from '../src/lib/sweep.js';
 import { legacyDigest, makeAttestation } from '../src/lib/attempts.js';
+import { CSV_COLUMNS, buildEvidenceBody, buildEvidenceRows, signExport, summariseEvidence, toCsv, verifyExport } from '../src/lib/evidence.js';
 import { appendAttempt, checkAttempts, describeAttempt, makeAttempt, recordAttempt, signAttempt, summariseAttempts, surfaceOf, verifyChain, MAX_ATTEMPTS } from '../src/lib/attempts.js';
 
 const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
@@ -659,4 +660,63 @@ test('after attestation, changing or removing an earlier entry breaks the chain;
   assert.match(verifyChain(forged, KEY).reason, /entry 2 was altered/); // ...but cannot re-sign the attestation
   // entries signed before attestations existed still verify (the signed text did not change shape)
   assert.equal(verifyChain(chainOf(3), KEY).status, 'verified');
+});
+
+// ---- evidence export (CSV + signed summary) ---------------------------------------------------
+const evidenceModels = () => {
+  const log = chainOf(3); // three refused attempts, signed
+  const withLog = { ...assess(model({ key: 'MRM-2', name: 'Vol, "surface" model' })), attempts: log };
+  const approvedOld = { ...assess(model({ key: 'MRM-10', status: 'Approved' })), approval: { at: '2026-11-29T17:04:00Z', approvedBy: { displayName: 'Val' }, policyVersion: 0 }, attempts: null };
+  return { models: [approvedOld, withLog], log };
+};
+
+test('the export has one row per attempt and per approval record, oldest first within a model, with chain status', () => {
+  const { models, log } = evidenceModels();
+  const chains = { 'MRM-2': verifyChain(log, KEY), 'MRM-10': verifyChain(null, KEY) };
+  const rows = buildEvidenceRows(models, chains);
+  assert.deepEqual(rows.map((r) => [r.model_key, r.record_type, r.entry_no]), [['MRM-2', 'attempt', 1], ['MRM-2', 'attempt', 2], ['MRM-2', 'attempt', 3], ['MRM-10', 'approval_record', '']]);
+  assert.equal(rows[0].outcome, 'Refused');
+  assert.equal(rows[0].surface, 'MCP client');
+  assert.equal(rows[0].signed, 'yes');
+  assert.equal(rows[0].chain_status, 'verified');
+  assert.equal(rows[3].actor, 'Val');
+  const s = summariseEvidence(rows, models, chains, '2026-12-01T10:00:00Z', { displayName: 'Val' });
+  assert.deepEqual([s.rows, s.refused, s.approved, s.chainsVerified, s.chainsBroken, s.modelsWithLog], [4, 3, 1, 1, 0, 1]);
+  assert.deepEqual(s.bySurface, { 'Rovo agent': 1, 'MCP client': 2 });
+  // a tampered log is exported as broken, and the reason names the entry
+  const bad = JSON.parse(JSON.stringify(log));
+  bad.entries[1].outcome = 'requested';
+  const rows2 = buildEvidenceRows(models, { 'MRM-2': verifyChain(bad, KEY), 'MRM-10': verifyChain(null, KEY) });
+  assert.match(rows2[0].chain_status, /^broken: entry 2 was altered \(now reads: Request recorded, Val, 2026-12-01 10:02 UTC\)/);
+});
+
+test('the CSV is valid RFC 4180 and safe to open in a spreadsheet', () => {
+  const csv = toCsv([{ record_type: 'attempt', model_key: 'MRM-2', model_name: 'Vol, "surface" model', reason: 'line one\nline two', actor: '=HYPERLINK("http://x")' }]);
+  const lines = csv.split('\r\n');
+  assert.equal(lines[0], CSV_COLUMNS.join(','));
+  assert.ok(csv.endsWith('\r\n'));
+  assert.ok(csv.includes('"Vol, ""surface"" model"'));
+  assert.ok(csv.includes('"line one\nline two"'));
+  assert.ok(csv.includes(`"'=HYPERLINK(""http://x"")"`)); // formula neutralised
+});
+
+test('the summary signature covers the exact CSV and the exact figures', () => {
+  const { models, log } = evidenceModels();
+  const chains = { 'MRM-2': verifyChain(log, KEY), 'MRM-10': verifyChain(null, KEY) };
+  const rows = buildEvidenceRows(models, chains);
+  const csv = toCsv(rows);
+  const summary = summariseEvidence(rows, models, chains, '2026-12-01T10:00:00Z', { displayName: 'Val' });
+  const signed = signExport(csv, summary, KEY);
+  assert.match(signed.csvSha256, /^[0-9a-f]{64}$/);
+  assert.equal(verifyExport(csv, summary, signed, KEY), true);
+  assert.equal(verifyExport(csv.replace('Refused', 'Approved'), summary, signed, KEY), false); // one cell changed
+  assert.equal(verifyExport(csv, { ...summary, refused: 0 }, signed, KEY), false); // one figure changed
+  assert.equal(verifyExport(csv, summary, signed, 'another-key'), false);
+  assert.equal(verifyExport(csv.split('\r\n').join('\n').trimEnd(), summary, signed, KEY), true); // a copy out of Confluence (LF, no final newline) still verifies
+  assert.equal(signExport(csv, summary, null).signature, null); // never claims a signature without a key
+  const html = buildEvidenceBody({ csv, summary, signed, chainRows: [{ key: 'MRM-2', name: 'Vol', entries: 3, status: 'verified', reason: '' }] });
+  assert.match(html, /Signed summary/);
+  assert.ok(html.includes(signed.signature));
+  assert.ok(html.includes('CDATA[record_type,model_key'));
+  assert.doesNotMatch(html, /undefined/);
 });
