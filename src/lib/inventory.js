@@ -1,7 +1,7 @@
 // Reads the model inventory out of Jira. Works with any "client" that exposes
 // jira(method, path, body) / conf(method, path, body) / keys(): the Forge runtime client
 // (src/lib/forge-client.js) or the plain REST client used by scripts/seed.mjs.
-import { APPROVAL_PROPERTY, DRAFTS_PROPERTY, FIELDS, ISSUE_TYPES, LINK_TYPE, MARKER_PROPERTY, REQUIRED_FIELD_COUNT, VALIDATOR_ROLE } from './config.js';
+import { APPROVAL_PROPERTY, ATTEMPTS_PROPERTY, DRAFTS_PROPERTY, FIELDS, ISSUE_TYPES, LINK_TYPE, MARKER_PROPERTY, REQUIRED_FIELD_COUNT, VALIDATOR_ROLE } from './config.js';
 import { DEFAULT_POLICY } from './policy.js';
 import { assess, ownerHistory } from './gate.js';
 import { pageIdFromUrl } from './confluence.js';
@@ -144,7 +144,7 @@ export async function loadModelDirect(client, idOrKey) {
   const [f, base, project, policy] = await Promise.all([resolveFields(client), siteUrl(client), getAppProject(client), getPolicy(client)]);
   if (!project) return null;
   const fieldList = ['summary', 'status', 'issuetype', 'issuelinks', 'project', ...Object.values(f)].join(',');
-  const i = await client.jira('GET', `/rest/api/3/issue/${idOrKey}?fields=${fieldList}&properties=${DRAFTS_PROPERTY},${APPROVAL_PROPERTY}`);
+  const i = await client.jira('GET', `/rest/api/3/issue/${idOrKey}?fields=${fieldList}&properties=${DRAFTS_PROPERTY},${APPROVAL_PROPERTY},${ATTEMPTS_PROPERTY}`);
   if (i.fields.issuetype.name !== ISSUE_TYPES.model.name || String(i.fields.project.id) !== String(project.id)) return null;
   const linked = (i.fields.issuelinks || [])
     .filter((l) => l.type.name === LINK_TYPE.name)
@@ -187,6 +187,7 @@ export async function loadModelDirect(client, idOrKey) {
     aiRiskClass: f.aiRiskClass ? opt(i.fields[f.aiRiskClass]) : null,
     aiImpactAssessmentUrl: f.aiImpactAssessment ? i.fields[f.aiImpactAssessment] || null : null,
     approval: i.properties?.[APPROVAL_PROPERTY] || null,
+    attempts: i.properties?.[ATTEMPTS_PROPERTY] || null,
     findings,
   }, undefined, policy);
   return withOwnerHistory(client, model);

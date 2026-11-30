@@ -11,6 +11,7 @@ import { buildApprovalRecord, approvalCommentLines, decideApprovalRequest } from
 import { buildPackBody, buildPackData } from '../src/lib/pack.js';
 import { MODELS } from '../src/lib/seed-data.js';
 import { FIELDS, REQUIRED_FIELD_COUNT } from '../src/lib/config.js';
+import { appendAttempt, describeAttempt, makeAttempt, recordAttempt, summariseAttempts, surfaceOf, MAX_ATTEMPTS } from '../src/lib/attempts.js';
 
 const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
 const finding = (key, severity, open = true) => ({ key, summary: `${severity} finding`, severity, status: open ? 'Open' : 'Closed', open, url: `https://x/browse/${key}` });
@@ -243,7 +244,7 @@ test('withTeamContext feeds the gate and describes the result for people', async
   const client = { graph: async (q, v) => ({ data: { atlassianUserInTeams: { edges: (teams[v.userId.split('/').pop()] || []).map((t) => ({ node: { id: t.id, displayName: t.name } })) } } }), getTeamSnapshot: async () => null, setTeamSnapshot: async () => {} };
   const ok = await withTeamContext(client, model(), validator());
   assert.equal(ok.teamContext.status, 'independent');
-  assert.match(ok.teamContext.text, /different teams/);
+  assert.match(ok.teamContext.text, /share no team/);
   assert.equal(evaluateGate(ok.model, ok.actor, policy({ SHARED_TEAM: 'block' })).ok, true);
   teams['val-1'] = [T('t1', 'Quant Dev')];
   const shared = await withTeamContext(client, model(), validator());
@@ -362,4 +363,79 @@ test('request-approval records a request (never an approval) when the gate passe
   const no = decideApprovalRequest(m, gate, x, { canComment: false, requesterName: 'Val' });
   assert.equal(no.requested, false);
   assert.equal(no.written, false);
+});
+
+// ---- audit trail of approval attempts -------------------------------------------------------
+test('surfaceOf tells a Rovo agent call from an external MCP call by what Atlassian sends', () => {
+  assert.equal(surfaceOf({ model: 'MRM-1', context: { agentId: 'aace', accountId: 'u', cloudId: 'c', moduleKey: 'request-approval' } }), 'rovo');
+  assert.equal(surfaceOf({ model: 'MRM-1', context: { cloudId: 'c', moduleKey: 'request-approval' } }), 'mcp');
+  assert.equal(surfaceOf({ model: 'MRM-1' }), 'agent');
+  assert.equal(surfaceOf(null), 'agent');
+});
+
+test('a refused attempt records who, through which surface, when and why; a passing one records no reason', () => {
+  const m = assess(model({ findings: [finding('MRM-2', 'High')] }));
+  const gate = evaluateGate(m, validator({ teams: [] }));
+  const e = makeAttempt({ at: '2026-12-01T10:00:00.000Z', accountId: 'val-1', displayName: 'Val', surface: 'mcp', outcome: 'refused', gate, x: explainGate(m, gate), policyVersion: 3 });
+  assert.deepEqual(e.by, { accountId: 'val-1', displayName: 'Val' });
+  assert.equal(e.surface, 'mcp');
+  assert.equal(e.outcome, 'refused');
+  assert.deepEqual(e.codes, ['OPEN_HIGH_FINDINGS']);
+  assert.match(e.why, /1 open High-severity finding \(MRM-2\)/);
+  assert.deepEqual(e.sources, ['MRM-2']);
+  assert.equal(e.policyVersion, 3);
+  assert.match(describeAttempt(e), /2026-12-01 10:00 UTC {2}Refused {2}Val via MCP client: 1 open High-severity finding/);
+  const ok = makeAttempt({ at: '2026-12-01T11:00:00.000Z', accountId: 'val-1', displayName: 'Val', surface: 'jira-workflow', outcome: 'approved', gate: { blockers: [] } });
+  assert.equal(ok.why, '');
+  assert.deepEqual(ok.codes, []);
+  // unknown values never produce a misleading entry
+  assert.equal(makeAttempt({ at: 'x', surface: 'telepathy', outcome: 'hacked', gate }).surface, 'agent');
+  assert.equal(makeAttempt({ at: 'x', surface: 'telepathy', outcome: 'hacked', gate }).outcome, 'refused');
+});
+
+test('the attempt log keeps the newest entries, counts all of them, and summarises refusals by surface', () => {
+  let log = null;
+  for (let i = 0; i < MAX_ATTEMPTS + 5; i += 1) log = appendAttempt(log, { at: `2026-12-01T10:${String(i).padStart(2, '0')}:00Z`, surface: i % 2 ? 'mcp' : 'rovo', outcome: 'refused', by: { displayName: 'A' } });
+  assert.equal(log.entries.length, MAX_ATTEMPTS);
+  assert.equal(log.total, MAX_ATTEMPTS + 5);
+  assert.equal(log.entries[0].at, `2026-12-01T10:${MAX_ATTEMPTS + 4}:00Z`); // newest first
+  assert.deepEqual(appendAttempt({ entries: 'garbage' }, { at: 'x' }).entries, [{ at: 'x' }]);
+  const three = { entries: [
+    { at: '2026-12-03T00:00:00Z', surface: 'jira-workflow', outcome: 'approved' },
+    { at: '2026-12-02T00:00:00Z', surface: 'mcp', outcome: 'refused' },
+    { at: '2026-12-01T00:00:00Z', surface: 'rovo', outcome: 'requested' },
+    { at: '2026-11-20T00:00:00Z', surface: 'jira-workflow', outcome: 'refused' },
+  ] };
+  const all = summariseAttempts(three);
+  assert.equal(all.refused, 2);
+  assert.equal(all.requested, 1);
+  assert.deepEqual(all.refusedBySurface, { mcp: 1, 'jira-workflow': 1 });
+  assert.match(all.text, /2 refused attempts \(1 via MCP client, 1 via Jira workflow \(Approve\)\)/);
+  const cycle = summariseAttempts(three, '2026-11-30T00:00:00Z');
+  assert.equal(cycle.refused, 1);
+  assert.equal(summariseAttempts(null).text, 'no refused attempts');
+});
+
+test('recordAttempt appends to the issue property and never throws, so the log cannot break the gate', async () => {
+  const store = {};
+  const client = { jira: async (method, path, body) => {
+    if (method === 'GET') { if (!store[path]) throw new Error('404'); return { value: store[path] }; }
+    store[path] = body; return null;
+  } };
+  await recordAttempt(client, 'MRM-1', { at: 'a', outcome: 'refused' });
+  const after = await recordAttempt(client, 'MRM-1', { at: 'b', outcome: 'refused' });
+  assert.deepEqual(after.entries.map((e) => e.at), ['b', 'a']);
+  assert.equal(after.total, 2);
+  assert.ok(Object.keys(store)[0].endsWith('/issue/MRM-1/properties/mrm.attempts'));
+  const broken = { jira: async () => { throw new Error('Jira is down'); } };
+  assert.equal(await recordAttempt(broken, 'MRM-1', { at: 'c' }), null);
+});
+
+test('the approval record and its comment say what was attempted before the approval', () => {
+  const m = assess(model(), undefined, policy({ SHARED_TEAM: 'warn' }));
+  const rec = buildApprovalRecord(m, validator(), 'Val', '2026-12-04T10:00:00Z');
+  rec.priorAttempts = summariseAttempts({ entries: [{ at: '2026-12-02T00:00:00Z', surface: 'mcp', outcome: 'refused' }, { at: '2026-12-01T00:00:00Z', surface: 'rovo', outcome: 'requested' }] });
+  const text = approvalCommentLines(rec).join(' ');
+  assert.match(text, /Attempts before this approval: 1 refused attempt \(1 via MCP client\); 1 approval request\(s\) recorded\./);
+  assert.doesNotMatch(approvalCommentLines(buildApprovalRecord(m, validator(), 'Val', '2026-12-04T10:00:00Z')).join(' '), /Attempts before/);
 });

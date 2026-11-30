@@ -1,7 +1,7 @@
 // "Model Risk Gate setup and policy" (Jira admin page). Runs the idempotent setup steps one at a
 // time so each backend call stays short, and shows progress as it goes.
 import React, { useEffect, useState } from 'react';
-import ForgeReconciler, { Box, Button, Inline, Label, Lozenge, ProgressBar, SectionMessage, Spinner, Stack, Tab, TabList, TabPanel, Tabs, Text, Textfield, xcss } from '@forge/react';
+import ForgeReconciler, { Box, Button, Inline, Label, Link, Lozenge, ProgressBar, SectionMessage, Spinner, Stack, Tab, TabList, TabPanel, Tabs, Text, Textfield, xcss } from '@forge/react';
 import { PolicyPage } from './policy.jsx';
 import { invoke } from '@forge/bridge';
 
@@ -89,6 +89,13 @@ const Setup = () => {
         <Button appearance="primary" onClick={() => run(true)} isDisabled={running}>Set up with synthetic demo data</Button>
         <Button onClick={() => run(false)} isDisabled={running}>Set up without demo data</Button>
       </Inline>
+      {running && progress['models:0'] && progress['models:0'].state === 'done' && (
+        <SectionMessage appearance="information" title="You can already try the gate">
+          <Text>
+            The first models are in. Open <Link href={`/browse/${keys.projectKey}-1`} openNewTab>{`${keys.projectKey}-1`}</Link> in a new tab and choose Approve: the gate refuses it and says why. Keep this tab open while the rest of the demo data is created.
+          </Text>
+        </SectionMessage>
+      )}
       {ids.length > 0 && (
         <Stack space="space.100">
           <ProgressBar value={doneCount / Math.max(1, status.steps.length)} appearance={failed ? 'default' : 'success'} ariaLabel="Setup progress" />

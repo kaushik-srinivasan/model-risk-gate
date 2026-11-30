@@ -9,6 +9,7 @@ import { describeChanges } from '../lib/changes.js';
 import { canReadPage, findPage, getSpace, pagePermission, readPageText } from '../lib/confluence.js';
 import { publishProblem, publishSummary } from '../lib/summary.js';
 import { decideApprovalRequest } from '../lib/approval.js';
+import { SURFACES, describeAttempt, makeAttempt, recordAttempt, summariseAttempts, surfaceOf } from '../lib/attempts.js';
 import { evaluateGate, explainGate, independenceItems, today } from '../lib/gate.js';
 import { withTeamContext } from '../lib/teamgraph.js';
 import { policySentences, policyTable } from '../lib/policy.js';
@@ -145,6 +146,7 @@ export const getModelDossier = (payload, context) =>
       approvalGate: { canBeApproved: model.gate.ok, blockers: model.gate.blockers.map((b) => b.message), warnings: model.gate.warnings.map((w) => w.message) },
       explanation: explained(model),
       independence,
+      approvalAttempts: await (async () => { const full = await loadModelDirect(client, model.key); const s = summariseAttempts(full.attempts); return { ...s, latest: ((full.attempts && full.attempts.entries) || []).slice(0, 8).map(describeAttempt) }; })(),
       lastApprovalRecord: model.approval ? { approvedBy: model.approval.approvedBy?.displayName, at: model.approval.at, evidenceAgeDaysAtApproval: model.approval.evidenceAgeDays } : null,
       documentation: documentation || 'MISSING - no model documentation page is linked',
       validationReport: validationReport || 'MISSING - no validation evidence is attached',
@@ -305,12 +307,16 @@ export const requestApproval = (payload, context) =>
     const access = await projectWriteAccess(client, requester);
     const requesterName = await displayName(client, requester);
     const decision = decideApprovalRequest(ctx.model, gate, explainGate(ctx.model, gate), { canComment: access.canComment, requesterName, note: payload.note });
+    const surface = surfaceOf(payload);
+    const log = (outcome) => recordAttempt(client, model.key, makeAttempt({ at: new Date().toISOString(), accountId: requester, displayName: requesterName, surface, outcome, gate, x: explainGate(ctx.model, gate), policyVersion: ctx.model.policy && ctx.model.policy.version, note: decision.reason }));
     if (!decision.requested) {
-      return { ...decision, note: 'Nothing was written. This is the same gate the Jira workflow enforces on the Approve transition.' };
+      await log('refused');
+      return { ...decision, attemptLogged: true, loggedAs: SURFACES[surface], note: 'No comment was written and the model is unchanged. The refused attempt was added to the model\'s attempt log (who, through which client, why). This is the same gate the Jira workflow enforces on the Approve transition.' };
     }
     const { comment, ...rest } = decision;
     const posted = await client.jira('POST', `/rest/api/3/issue/${model.key}/comment`, {
       body: { type: 'doc', version: 1, content: comment.map((t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })) },
     });
-    return { ...rest, written: true, commentId: posted.id, requestedBy: requesterName, note: 'An approval request was recorded as a comment on the work item. The model is NOT approved: a validator must use the Approve transition in Jira.' };
+    await log('requested');
+    return { ...rest, written: true, attemptLogged: true, loggedAs: SURFACES[surface], commentId: posted.id, requestedBy: requesterName, note: 'An approval request was recorded as a comment on the work item. The model is NOT approved: a validator must use the Approve transition in Jira.' };
   });

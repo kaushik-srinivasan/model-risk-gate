@@ -15,7 +15,8 @@ const tones = {
   quiet: xcss({ backgroundColor: 'color.background.neutral', borderRadius: 'border.radius', padding: 'space.150' }),
 };
 const day = (t) => String(t || '').slice(0, 10);
-const few = (names, max = 3) => (names.length > max ? `${names.slice(0, max).join(', ')} and ${names.length - max} more` : names.join(', '));
+const surfaceLabel = { 'jira-workflow': 'the Approve button', rovo: 'the Rovo agent', mcp: 'an MCP client', agent: 'an agent tool' };
+const few = (names, max = 3) => (names.length > max ? `${names.length} teams` : names.join(', '));
 
 const Check = ({ ok, warn, label }) => (
   <Inline space="space.100" alignBlock="baseline">
@@ -136,6 +137,7 @@ const App = () => {
           <Text size="small">{`Approved on ${day(a.at)}. Evidence was ${a.evidenceAgeDays ?? '?'} days old (limit ${a.evidenceMaxAgeDays ?? '?'}).`}</Text>
           <Text size="small">{`Independent validator: ${a.independence?.inValidatorsRole && !a.independence?.isModelOwner ? 'yes' : 'no'}. Open findings accepted: ${(a.openFindingsAtApproval || []).map((f) => `${f.key} (${f.severity})`).join(', ') || 'none'}.`}</Text>
           {a.teams && a.teams.status === 'independent' && <Text size="small">{`Teams at approval (Teamwork Graph): approver in ${few(a.teams.approver)}; owner in ${few(a.teams.owner)}. No shared team.`}</Text>}
+          {a.priorAttempts && a.priorAttempts.total > 0 && <Text size="small">{`Before this approval: ${a.priorAttempts.text}.`}</Text>}
           {a.teams && a.teams.status === 'shared' && <Text size="small">{`Teams at approval: approver and owner both in ${a.teams.shared.join(', ')}.`}</Text>}
         </Section>
       )}
@@ -182,6 +184,23 @@ const App = () => {
           <Check key={w.code} ok={false} warn label={cap(w.message)} />
         ))}
       </Section>
+
+      {m.attempts && m.attempts.entries && m.attempts.entries.length > 0 && (
+        <Section title={`ATTEMPT LOG  ·  ${m.attempts.total || m.attempts.entries.length} RECORDED`}>
+          {m.attempts.entries.slice(0, 5).map((e) => (
+            <Stack key={`${e.at}-${e.surface}`} space="space.025">
+              <Inline space="space.100" alignBlock="center">
+                <Box xcss={fixed}>
+                  <Lozenge appearance={e.outcome === 'refused' ? 'removed' : e.outcome === 'approved' ? 'success' : 'inprogress'}>{e.outcome === 'refused' ? 'Refused' : e.outcome === 'approved' ? 'Approved' : 'Requested'}</Lozenge>
+                </Box>
+                <Text size="small" weight="medium">{`${(e.by && e.by.displayName) || 'Unknown'} via ${surfaceLabel[e.surface] || e.surface}`}</Text>
+              </Inline>
+              <Text size="small" color="color.text.subtle">{`${String(e.at).slice(0, 16).replace('T', ' ')} UTC${e.why ? `  ·  ${e.why}` : ''}`}</Text>
+            </Stack>
+          ))}
+          <Text size="small" color="color.text.subtlest">Every approval attempt is kept here, refused ones included.</Text>
+        </Section>
+      )}
 
       {open.length > 0 && (
         <Section title="OPEN FINDINGS">

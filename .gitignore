@@ -50,10 +50,3 @@ Thumbs.db
 
 
 /.forge/
-
-# Local env files - never commit
-.env
-*.env
-.forge.env
-.second-user.env
-JUDGE_ACCESS.md

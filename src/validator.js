@@ -6,6 +6,9 @@ import { makeForgeClient } from './lib/forge-client.js';
 import { getActor, loadModelDirect } from './lib/inventory.js';
 import { decideApproval } from './lib/gate.js';
 import { withTeamContext } from './lib/teamgraph.js';
+import { evaluateGate, explainGate } from './lib/gate.js';
+import { makeAttempt, recordAttempt } from './lib/attempts.js';
+import { displayName } from './lib/inventory.js';
 
 export async function approvalGate(args) {
   const client = makeForgeClient();
@@ -21,7 +24,13 @@ export async function approvalGate(args) {
     // Team context from Teamwork Graph, read as the approver; falls back to the stored snapshot.
     const ctx = await withTeamContext(client, model, actor, { as: actor.accountId });
     if (ctx.teamContext) console.log(`team context for ${model.key}: ${ctx.teamContext.status}, approver via ${ctx.teamContext.source.approver}, owner via ${ctx.teamContext.source.owner}`);
-    return decideApproval(type, ctx.model, ctx.actor);
+    const decision = decideApproval(type, ctx.model, ctx.actor);
+    if (!decision.result && !ctx.actor.isApp) {
+      // Jira keeps no history of a transition that did not happen, so the app does.
+      const gate = evaluateGate(ctx.model, ctx.actor);
+      await recordAttempt(client, model.key, makeAttempt({ at: new Date().toISOString(), accountId: ctx.actor.accountId, displayName: ctx.actor.accountId ? await displayName(client, ctx.actor.accountId) : 'Unidentified', surface: 'jira-workflow', outcome: 'refused', gate, x: explainGate(ctx.model, gate), policyVersion: ctx.model.policy && ctx.model.policy.version }));
+    }
+    return decision;
   } catch (e) {
     console.error('approval gate failed', e);
     return { result: false, errorMessage: 'Model Risk gate could not verify this model (app error). The approval was blocked to be safe - please retry.' };

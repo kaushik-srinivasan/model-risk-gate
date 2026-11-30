@@ -74,14 +74,14 @@ export async function teamsOf(client, accountId, { as, live = true } = {}) {
 }
 
 // Someone can be in dozens of teams: sentences name the first few and count the rest.
-const few = (names, max = 4) => (names.length > max ? `${names.slice(0, max).join(', ')} and ${names.length - max} more` : names.join(', '));
+const few = (names, max = 3) => (names.length > max ? `${names.length} teams` : names.join(', '));
 
 /** Pure: the sentence and facts shown to people about team independence. */
 export function describeTeamContext(approver, owner, hasOwner, isOwner = false) {
   const names = (x) => (x && Array.isArray(x.teams) ? x.teams.map((t) => t.name) : null);
   const out = { approverTeams: names(approver), ownerTeams: names(owner), shared: [], source: { approver: approver ? approver.source : 'unavailable', owner: owner ? owner.source : 'unavailable' }, readAt: (approver && approver.at) || null };
   if (!hasOwner) {
-    const mine = out.approverTeams && out.approverTeams.length ? ` Your teams: ${few(out.approverTeams)}.` : '';
+    const mine = out.approverTeams && out.approverTeams.length ? ` You are in ${few(out.approverTeams)}.` : '';
     return { ...out, status: 'no-owner', text: `${isOwner ? 'You are the model owner, so the owner rule applies and there is no second team to compare.' : 'The Model Owner (User) field is empty, so there is no owner team to compare with.'}${mine}` };
   }
   if (!out.approverTeams || !out.ownerTeams) return { ...out, status: 'unknown', text: 'Team membership could not be read from Teamwork Graph.' };
@@ -90,7 +90,7 @@ export function describeTeamContext(approver, owner, hasOwner, isOwner = false) 
   if (!out.approverTeams.length || !out.ownerTeams.length) {
     return { ...out, status: 'no-teams', text: `Teamwork Graph shows no Atlassian team for ${!out.approverTeams.length && !out.ownerTeams.length ? 'you or the model owner' : !out.approverTeams.length ? 'you' : 'the model owner'}.` };
   }
-  return { ...out, status: 'independent', text: `You (${few(out.approverTeams)}) and the model owner (${few(out.ownerTeams)}) are on different teams.` };
+  return { ...out, status: 'independent', text: `You (${few(out.approverTeams)}) and the model owner (${few(out.ownerTeams)}) share no team.` };
 }
 
 /** Pure: 'read live' when both lookups were live, otherwise the date of the oldest snapshot used. */

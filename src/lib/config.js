@@ -11,6 +11,8 @@ export const MARKER_PROPERTY = 'model-risk-app';
 // Issue properties: the approval record, and the ids of draft pages the agent published.
 export const APPROVAL_PROPERTY = 'mrm.approval';
 export const DRAFTS_PROPERTY = 'mrm.drafts';
+// Issue property: the audit trail of approval attempts (refused ones included).
+export const ATTEMPTS_PROPERTY = 'mrm.attempts';
 // Project role whose members may approve models (independent validators).
 export const VALIDATOR_ROLE = 'Model Validators';
 

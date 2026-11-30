@@ -7,7 +7,7 @@ A bank cannot use a risk model until an independent validator signs it off. Toda
 Model Risk Gate makes it a Jira workflow validator that refuses the Approve transition until the policy is met.
 Built on Atlassian Forge for Atlassian Codegeist 2026. All demo data is synthetic.
 
-Demo video (2:18): **https://youtu.be/4_Scs5ITwDU**
+Demo video: **https://youtu.be/4_Scs5ITwDU**
 
 > *"As a quant I've seen how much weight a model sign-off carries and how informal it usually is. Now AI agents can draft a validation in seconds, and that gap gets dangerous. An agent should be able to help with the paperwork but never approve its own homework. That's the line Model Risk Gate draws."*
 > - Kaushik Srinivasan, quantitative analyst and builder of Model Risk Gate
@@ -36,8 +36,8 @@ with the control.
 5. **Gate policy** tab: set *Open Medium-severity finding* to **Block approval**, **Preview impact**, **Save policy**.
 
 More steps (shared-team refusal with a second user, MCP setup) are in [INSTALL.md](INSTALL.md). On an emptied site,
-a script took 5 min 19 s from opening the link to the first refusal, including a fixed two-minute wait on the
-install screen.
+a script took 2 min 33 s from opening the link to the first refusal (the install itself took 58 s); the full demo set
+finished at 3 min 54 s. The setup page says "You can already try the gate" as soon as the first models exist.
 
 ## What it does
 
@@ -49,6 +49,15 @@ install screen.
 - **Policy as data.** An admin sets what blocks and what warns, previews which models would flip, and every change is logged.
 - **Regulator pack.** One click writes a dated Confluence page of the inventory.
 
+## Attempt log
+
+Every approval attempt is logged on the model: who, through which surface (the Approve button, the Rovo agent, an MCP
+client), when, and why it was refused. Jira keeps no history of a transition that did not happen; the app does, and
+the approval record counts the refusals that came before it. The log is shown in the *Model risk gate* panel, returned
+by `get-model-dossier` (`approvalAttempts`), and written by the workflow validator, `request-approval` and the
+approval-record trigger (`src/lib/attempts.js`, issue property `mrm.attempts`, newest 40 kept). The MCP endpoint does
+not tell the app which client product is calling, so the log says "MCP client" and no more.
+
 ## MCP tools and the skill file
 
 The `rovo:mcp` module exposes seven read-only tools and one write tool, `request-approval`. That tool evaluates the
@@ -58,7 +67,9 @@ comment. It never approves.
 [`skills/model-risk-gate/SKILL.md`](skills/model-risk-gate/SKILL.md) is an open skill file that tells a third-party
 agent how to use the tools and what it must not do. Claude Code loaded the skill, signed in through Atlassian's OAuth
 consent screen, found all eight tools, called `request-approval` on MRM-1 and reported the refusal; the work item had
-no new comment afterwards. Transcripts: [`docs/transcripts/`](docs/transcripts/).
+no new comment afterwards. In a second session it requested approval for a blocked model and then a clean one:
+MRM-1 was refused with nothing written, and MRM-15 got one approval-request comment and stayed In Validation. Transcripts:
+[`docs/transcripts/`](docs/transcripts/) (`mcp_claude_code_request-approval_refused_then_passed.md`).
 
 ```
 claude mcp add --transport http model-risk-gate https://mcp.atlassian.com/forge/426a883d-ab2a-4a14-ab2d-d629e6ee0fc1
@@ -85,6 +96,7 @@ Code map:
 - `src/lib/gate.js` - the gate. Pure, no I/O.
 - `src/lib/policy.js` - the policy as data: rules, levels, validation, preview.
 - `src/lib/frameworks.js` - SR 11-7 / EU AI Act / ISO 42001 mapping per rule (our reading of the public texts, not legal advice or a claim of compliance).
+- `src/lib/attempts.js` - the approval attempt log.
 - `src/lib/teamgraph.js` - Teamwork Graph team lookup, snapshots, team independence.
 - `src/lib/inventory.js`, `confluence.js`, `changes.js`, `pack.js`, `summary.js`, `approval.js` - Jira/Confluence reads, regulator pack, drafts, approval records.
 - `src/lib/setup.js`, `seed-data.js` - idempotent setup and 20 fictional models.
@@ -96,7 +108,7 @@ Forge, UI Kit, Node 24, no egress, no remote backend, no Forge LLM.
 ## Tests
 
 ```
-npm test        # 94 unit tests (node --test), all passing
+npm test        # 99 unit tests (node --test), all passing
 ```
 
 ## Deploy your own copy
@@ -113,8 +125,9 @@ The manifest uses `app.rovo` metadata, which needs Forge CLI 15 or later.
 
 ## Limits
 
-- Verified live on the production build: the three refusals, the happy path, the shared-team refusal as two different users, the AI-draft refusal, a cold install, and Claude Code reading and attempting a write over MCP.
+- Verified live on the production build: the three refusals, the happy path, the shared-team refusal as two different users, the AI-draft refusal, a cold install, Claude Code over MCP (a refused write and a passing one), and attempt-log entries from the Approve button, the Rovo agent and MCP.
 - Not verified: an install by a site admin who is not an organization admin; the shared-team step on a second site.
+- The attempt log is a Jira issue property, so a user with edit rights could alter it through the API.
 - The workflow validator has no user session, so it uses the team snapshot from the app's last graph read for that person (30 days at most).
 - All data is synthetic. Nobody uses this in production and no model-risk practitioner has reviewed it. Dedicated model-risk platforms go deeper; we have not compared against any of them.
 

@@ -49,6 +49,8 @@ Connected apps > Model Risk Gate > View app details > Tools > Enable tools.
    `refused: true`, say that nothing was written and report the reason, blockers and sources.
    Approval itself is a human decision made in Jira by an independent validator, and the workflow
    validator checks the gate again at that moment.
+   Every call to `request-approval` is recorded in the model's attempt log (who asked, that it came
+   through an MCP client, the outcome and the reason). Tell the user this when a request is refused.
 5. Results are permission-checked for the signed-in user. If a tool returns an `error` field,
    report it and what the user can do next.
 6. The framework mapping is a starting point for a firm's own compliance mapping. Repeat the

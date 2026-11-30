@@ -2,7 +2,7 @@
 import { evaluateGate } from './gate.js';
 
 // Someone can be in dozens of teams: sentences name the first few and count the rest (the record keeps them all).
-export const fewTeams = (names, max = 3) => (names.length > max ? `${names.slice(0, max).join(', ')} and ${names.length - max} more` : names.join(', '));
+export const fewTeams = (names, max = 3) => (names.length > max ? `${names.length} teams` : names.join(', '));
 
 /** Snapshot of who approved a model, when, and what the gate saw at that moment. */
 export function buildApprovalRecord(model, actor, name, at, teamContext) {
@@ -83,6 +83,7 @@ export function approvalCommentLines(record) {
   else if (t && t.status === 'shared') lines.push(`Team independence (Teamwork Graph): NOT INDEPENDENT. Approver and owner are both in ${t.shared.join(', ')}.`);
   else if (t && t.status === 'no-teams') lines.push('Team independence (Teamwork Graph): no Atlassian team on record for the approver or the owner.');
   if (record.ai) lines.push(`AI governance: risk class ${record.ai.riskClass || 'not set'}; impact assessment ${record.ai.impactAssessmentUrl ? 'linked' : 'not linked'}.`);
+  if (record.priorAttempts && record.priorAttempts.total) lines.push(`Attempts before this approval: ${record.priorAttempts.text}${record.priorAttempts.requested ? `; ${record.priorAttempts.requested} approval request(s) recorded` : ''}.`);
   const open = record.openFindingsAtApproval || [];
   lines.push(open.length ? `Open findings accepted at approval: ${open.map((f) => `${f.key} (${f.severity})`).join(', ')}.` : 'No findings were open at approval.');
   const warnings = (record.gate && record.gate.warnings) || [];
