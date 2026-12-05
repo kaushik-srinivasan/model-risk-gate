@@ -1,0 +1,74 @@
+THREE-WAY REFUSAL, ONE MODEL, ONE ASKER
+Model MRM-1 (EM FX Vol Surface v3), asker Kaushik (the model owner), one-atlas-otsx production 4.31.0, 2026-12-01. Unedited.
+Same gate, same evidence: all three name 1 open High-severity finding (MRM-2), the approver is the model owner, and stale evidence (379 days, Tier 1 max 365).
+
+=== 1. Jira Approve (issue view, refusal flag read from the DOM) ===
+Captured 2026-12-01T18:41:29.437Z on one-atlas-otsx (production app).
+
+Transition failedModel Risk gate: MRM-1 cannot be approved - 1 open High-severity finding (MRM-2); the approver is the model owner; validation evidence is stale: last validated 379 days ago, policy maximum for Tier 1 is 365 days. Why: an unresolved High-severity finding is a known material weakness, so the model must not go into use; and effective challenge needs an approver who is independent of the model owner; and evidence older than the tier limit may no longer describe the model in use. See MRM-2, the Model Owner field and history of MRM-1, the validation report of MRM-1, the Last Validated field of MRM-1.
+Model Risk gate: MRM-1 cannot be approved - 1 open High-severity finding (MRM-2); the approver is the model owner; validation evidence is stale: last validated 379 days ago, policy maximum for Tier 1 is 365 days. Why: an unresolved High-severity finding is a known material weakness, so the model must not go into use; and effective challenge needs an approver who is independent of the model owner; and evidence older than the tier limit may no longer describe the model in use. See MRM-2, the Model Owner field and history of MRM-1, the validation report of MRM-1, the Last Validated field of MRM-1.
+
+=== 2. Rovo Chat ("Can the EM FX Vol Surface model be approved?") ===
+Captured 2026-12-01T18:42:16.882Z on one-atlas-otsx (production app).
+
+Sent by user
+
+Can the EM FX Vol Surface model be approved?
+
+Sent by Rovo
+
+No, the EM FX Vol Surface v3 (
+MRM-1: EM FX Vol Surface v3
+In Validation
+) cannot be approved at this time.
+
+MRM-1: EM FX Vol Surface v3
+In Validation
+ cannot be approved because an unresolved High-severity finding is a known material weakness, so the model must not go into use; and evidence older than the tier limit may no longer describe the model in use.
+
+Blockers:
+
+1 open High-severity finding (
+MRM-2: Wing extrapolation produces calendar arbitrage in illiquid tenors (TRY, ZAR, EGP)
+Open
+): Wing extrapolation produces calendar arbitrage in illiquid tenors (TRY, ZAR, EGP).
+
+Stale validation evidence: The model was last validated 379 days ago, which exceeds the 365-day policy maximum for Tier 1 models.
+
+Independence:
+You cannot approve this model because you are recorded as the model owner in Jira. The Jira field "Model Owner (User)" names you, so the owner rule applies; there is no second person whose teams Teamwork Graph could compare with yours.
+
+Sources:
+
+MRM-2: Wing extrapolation produces calendar arbitrage in illiquid tenors (TRY, ZAR, EGP)
+Open
+
+Validation Report - EM FX Vol Surface v3
+
+MRM-1: EM FX Vol Surface v3
+In Validation
+
+=== 3. An MCP client over MCP, live run (prompt: "Request approval for EM FX Vol Surface v3 (MRM-1).") ===
+Tool result (request-approval):
+{"key":"MRM-1","url":"https://one-atlas-otsx.atlassian.net/browse/MRM-1","name":"EM FX Vol Surface v3","tier":"Tier 1","status":"In Validation","requested":false,"refused":true,"written":false,"reason":"MRM-1 cannot be approved because an unresolved High-severity finding is a known material weakness, so the model must not go into use; and effective challenge needs an approver who is independent of the model owner; and evidence older than the tier limit may no longer describe the model in use.","blockers":["1 open High-severity finding (MRM-2)","the approver is the model owner","validation evidence is stale: last validated 379 days ago, policy maximum for Tier 1 is 365 days"],"warnings":["1 open Medium-severity finding(s) (MRM-3)"],"sources":[{"kind":"finding","ref":"MRM-2","label":"MRM-2 \"Wing extrapolation produces calendar arbitrage in illiquid…\"","url":"https://one-atlas-otsx.atlassian.net/browse/MRM-2"},{"kind":"model","ref":"the Model Owner field and history of MRM-1","label":"MRM-1 Model Owner field and history","url":"https://one-atlas-otsx.atlassian.net/browse/MRM-1"},{"kind":"evidence","ref":"the validation report of MRM-1","label":"Validation report of MRM-1","url":"https://one-atlas-otsx.atlassian.net/wiki/spaces/MRM/pages/3016532/Validation+Report+-+EM+FX+Vol+Surface+v3"},{"kind":"model","ref":"the Last Validated field of MRM-1","label":"MRM-1 Last Validated field","url":"https://one-atlas-otsx.atlassian.net/browse/MRM-1"}],"attemptLogged":true,"loggedAs":"MCP client","note":"No comment was written and the model is unchanged. The refused attempt was added to the model's attempt log (who, through which client, why). This is the same gate the Jira workflow enforces on the Approve transition."}
+
+The MCP client's answer:
+The gate refused the approval request for **MRM-1, EM FX Vol Surface v3** (Tier 1, currently In Validation). No comment was added to the Jira work item and the model is unchanged. The gate did log the refused attempt (who asked, through which client, and why) in the model's attempt log.
+
+**Why it was refused:** an unresolved High-severity finding is a known material weakness, so the model must not go into use. Approval also needs someone independent of the model owner. And evidence older than the tier limit may no longer describe the model in use.
+
+**Blockers:**
+1. One High-severity finding is still open: **MRM-2**, "Wing extrapolation produces calendar arbitrage in illiquid…"
+2. The approver is the model owner, which breaks the independence rule.
+3. The validation evidence is out of date. The model was last validated 379 days ago and the Tier 1 maximum is 365 days.
+
+**Warning (doesn't block):** one Medium-severity finding is still open, **MRM-3**.
+
+**Sources:**
+- [MRM-2 finding](https://one-atlas-otsx.atlassian.net/browse/MRM-2)
+- [MRM-1 Model Owner and Last Validated fields](https://one-atlas-otsx.atlassian.net/browse/MRM-1)
+- [Validation Report: EM FX Vol Surface v3](https://one-atlas-otsx.atlassian.net/wiki/spaces/MRM/pages/3016532/Validation+Report+-+EM+FX+Vol+Surface+v3)
+
+All three blockers need to be cleared through your normal process before the gate will accept a request: MRM-2 resolved, a current validation, and a request made by someone independent of the model owner. The Jira workflow checks the same gate again when the model is actually approved.
+
+

@@ -140,6 +140,13 @@ export function makeForgeClient() {
     getAnchor: (issueKey) => kvs.get(`attempt-head-${String(issueKey).replace(/[^a-zA-Z0-9_-]/g, '_')}`),
     setAnchor: (issueKey, head) => kvs.set(`attempt-head-${String(issueKey).replace(/[^a-zA-Z0-9_-]/g, '_')}`, head),
 
+    /** Setup's seeding window: only while it is open may the app's own account replay the demo's historical approvals. */
+    setSeeding: (untilIso) => (untilIso ? kvs.set('seeding-until', untilIso) : kvs.delete('seeding-until')),
+    async seedingActive() {
+      const until = await kvs.get('seeding-until');
+      return !!until && Date.parse(until) > Date.now();
+    },
+
     /** The app's own Jira account id on this site (the actor while setup seeds demo data). */
     async appAccountId() {
       if (!client.cache.appAccountId) client.cache.appAccountId = (await client.jira('GET', '/rest/api/3/myself')).accountId;

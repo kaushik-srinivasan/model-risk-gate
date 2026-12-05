@@ -36,6 +36,19 @@ modules:
       function: approval-gate
       projectTypes:
         - company-managed
+  consumer:
+    - key: mrm-setup-consumer
+      queue: mrm-setup
+      resolver:
+        function: setup-worker
+        method: run-setup
+  scheduledTrigger:
+    - key: mrm-judge-demo-reset
+      function: judge-demo-reset
+      interval: hour
+    - key: mrm-setup-resume
+      function: setup-resume
+      interval: fiveMinute
   trigger:
     - key: mrm-approval-record
       function: approval-record
@@ -164,7 +177,7 @@ modules:
       actionVerb: GET
       description: >-
         Returns the approval-gate policy in force on this site: each rule, whether it
-        blocks or warns, the evidence age limit per tier, and the SR 11-7, EU AI Act
+        blocks or warns, the evidence age limit per tier, and the SR 26-2, EU AI Act
         and ISO 42001 requirement each rule maps to.
       inputs:
         framework:
@@ -293,6 +306,14 @@ modules:
       handler: index.approvalGate
     - key: approval-record
       handler: index.onIssueUpdated
+    - key: judge-demo-reset
+      handler: index.judgeDemoReset
+    - key: setup-worker
+      handler: index.setupWorker
+      timeoutSeconds: 900
+    - key: setup-resume
+      handler: index.setupResume
+      timeoutSeconds: 900
     - key: action-list-gaps
       handler: index.listModelGaps
     - key: action-dossier
@@ -348,7 +369,7 @@ app:
     keywords:
       - model-risk
       - approval-gate
-      - sr-11-7
+      - sr-26-2
       - ai-governance
   runtime:
     name: nodejs24.x

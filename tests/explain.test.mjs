@@ -14,6 +14,7 @@ const model = (over = {}) => ({
   tier: 'Tier 1',
   modelType: 'Pricing',
   owner: 'Owner One',
+  ownerAccountId: 'owner-1',
   status: 'In Validation',
   validationDue: '2099-01-01',
   lastValidated: new Date(Date.now() - 100 * 86400000).toISOString().slice(0, 10),
@@ -60,7 +61,9 @@ test('the workflow refusal names the finding, the reason and the source', () => 
   assert.match(d.errorMessage, /MRM-1 cannot be approved - 1 open High-severity finding \(MRM-2\)\./);
   assert.match(d.errorMessage, /Why: an unresolved High-severity finding is a known material weakness/);
   assert.match(d.errorMessage, /See MRM-2\.$/);
-  assert.ok(d.errorMessage.length <= 200, `refusal is ${d.errorMessage.length} chars, too long for the Jira flag`);
+  // The reasons come first and fit the flag's first lines; the details follow.
+  assert.ok(d.errorMessage.split(' Details - ')[0].length <= 180, 'the reasons are too long for the first lines of the Jira flag');
+  assert.ok(d.errorMessage.length <= 220, `refusal is ${d.errorMessage.length} chars, too long for the Jira flag`);
 });
 
 test('a passing model is explained as passing, with warnings counted', () => {

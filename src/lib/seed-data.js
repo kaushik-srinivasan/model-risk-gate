@@ -10,7 +10,9 @@
 export const MODELS = [
   {
     name: 'EM FX Vol Surface v3',
-    tier: 'Tier 1', type: 'Pricing', owner: 'Priya Raman (FX Options Quant)', status: 'In Validation',
+    // Demo data: owned by the person who installs the app, so their own Approve is refused for the hero's reasons (open High
+    // finding, owner, stale) on the Approve button, in Rovo and over MCP alike.
+    tier: 'Tier 1', type: 'Pricing', owner: 'You (the user who ran setup), standing in for Priya Raman (FX Options Quant)', ownerIsInstaller: true, status: 'In Validation',
     dueIn: -12, validatedAgo: 377, doc: true, evidence: true,
     purpose: 'Builds implied volatility surfaces for 14 emerging-market currency pairs and feeds pricing and Greeks for the FX options book.',
     method: 'SVI parameterisation per tenor calibrated to broker quotes (ATM, 25-delta and 10-delta risk reversals and butterflies), with total-variance interpolation across tenors and flat-forward extrapolation beyond 2Y.',
@@ -18,6 +20,7 @@ export const MODELS = [
     data: 'Broker composite quotes snapped at 16:00 London; stale-quote filter of 3 business days.',
     monitoring: 'Daily calibration RMSE alert at 0.35 vol points; weekly butterfly and calendar arbitrage scan.',
     validation: 'Independent re-implementation matched calibrated parameters within tolerance for 12 of 14 pairs. Calendar arbitrage was detected in the wings for 3 illiquid pairs (TRY, ZAR, EGP) at 18M to 2Y tenors. Benchmarking against a SABR alternative showed vega differences up to 6% in the 10-delta wings.',
+    results: { metric: 'Calibration RMSE in vol points 0.31', threshold: '<= 0.35', sample: '3,528', months: 12, result: 'Pass' },
     findings: [
       { summary: 'Wing extrapolation produces calendar arbitrage in illiquid tenors (TRY, ZAR, EGP)', severity: 'High', state: 'open', detail: 'Total variance decreases between 18M and 2Y for 10-delta strikes in three pairs. Arbitrage-free constraint is not enforced in calibration.' },
       { summary: 'Stale-quote filter threshold is not documented or back-tested', severity: 'Medium', state: 'remediation', detail: 'The 3-day stale threshold was chosen by judgement. No analysis supports it.' },
@@ -34,6 +37,7 @@ export const MODELS = [
     data: 'End-of-day risk factor history from the market data warehouse; 1,480 risk factors.',
     monitoring: 'Daily back-testing of hypothetical and actual P&L; quarterly proxy review.',
     validation: 'Back-testing over 250 days showed 3 exceptions at 99% (green zone). Proxy quality review found correlation above 0.85 for all proxied factors.',
+    results: { metric: 'VaR exceptions at 99% 3', threshold: '<= 4', sample: '250', months: 12, result: 'Pass' },
     findings: [{ summary: 'Proxy mapping table review cadence should be quarterly, not annual', severity: 'Low', state: 'closed', detail: 'Cadence updated in the procedures manual.' }],
   },
   {
@@ -46,6 +50,7 @@ export const MODELS = [
     data: 'Application and bureau data, 2019 to 2024 vintages, 1.2 million accounts.',
     monitoring: 'Monthly population stability index and Gini tracking; quarterly calibration test.',
     validation: 'Discrimination remains adequate (Gini 0.61 against 0.64 at development). Population stability index reached 0.19 for the bureau-score characteristic, close to the 0.25 action threshold.',
+    results: { metric: 'Gini 0.61', threshold: '>= 0.55', sample: '48,200', months: 12, result: 'Pass' },
     findings: [{ summary: 'Population drift on bureau-score characteristic approaching action threshold', severity: 'Medium', state: 'open', detail: 'PSI of 0.19 in the latest quarter. Recalibration plan requested.' }],
   },
   {
@@ -72,6 +77,7 @@ export const MODELS = [
     data: 'Market-implied calibration daily; trade and CSA data from the collateral system.',
     monitoring: 'Monthly exposure back-testing on a representative portfolio.',
     validation: 'Convergence testing passed at 5,000 paths. Exposure back-testing passed for rates and FX netting sets. Wrong-way risk treatment was accepted with a compensating reserve at the previous validation.',
+    results: { metric: 'Exposure back-test pass rate 94%', threshold: '>= 90%', sample: '1,260', months: 24, result: 'Pass' },
     findings: [
       { summary: 'Wrong-way risk multiplier is static and not recalibrated since 2024', severity: 'High', state: 'open', detail: 'Raised by ongoing monitoring after approval. Compensating reserve may no longer be adequate for EM counterparties.' },
       { summary: 'Margin period of risk not differentiated for illiquid collateral', severity: 'Medium', state: 'remediation', detail: 'Fixed 10 days is applied to all CSAs.' },
@@ -81,12 +87,15 @@ export const MODELS = [
     name: 'Swaption SABR Calibrator v2',
     tier: 'Tier 2', type: 'Pricing', owner: 'Aisha Bello (Rates Quant)', status: 'In Validation',
     dueIn: 25, validatedAgo: 340, doc: true, evidence: true,
+    // Its report is linked but thin: the gate reads it and refuses, naming the sections it lacks.
+    reportOmits: ['outcomes', 'limitations'],
     purpose: 'Calibrates SABR smile parameters for the swaption volatility cube used to price and risk-manage vanilla and Bermudan swaptions.',
     method: 'Shifted SABR per expiry-tenor point with beta fixed by currency, calibrated by Levenberg-Marquardt to broker cubes; no-arbitrage check on the implied density.',
     limits: 'Low-strike behaviour relies on the shift parameter. Illiquid long-tenor points are interpolated in parameter space.',
     data: 'Broker swaption cubes for USD, EUR, GBP and JPY, snapped at close.',
     monitoring: 'Daily calibration error dashboard; monthly density check for negative probabilities.',
     validation: 'Independent replication matched calibrated vols within 0.1 bp normal vol for 98% of grid points. Density checks found no negative probabilities within the quoted strike range. Bermudan repricing against the alternative Hull-White calibration was within tolerance. Both findings from this validation cycle have been remediated and verified.',
+    results: { metric: 'Grid points replicated within 0.1 bp 98%', threshold: '>= 95%', sample: '2,940', months: 12, result: 'Pass' },
     findings: [
       { summary: 'Beta parameter choice by currency not documented', severity: 'Medium', state: 'closed', detail: 'Rationale and sensitivity analysis added to the model documentation.' },
       { summary: 'Calibration error alert threshold missing for JPY cube', severity: 'Low', state: 'closed', detail: 'Alert added to the monitoring dashboard.' },
@@ -96,7 +105,9 @@ export const MODELS = [
     // Owned by whoever runs setup, so the independence rule can be tried on a one-user demo site:
     // the gate is otherwise clean, but its owner cannot approve it.
     name: 'Counterparty PD Scorecard v2',
-    tier: 'Tier 2', type: 'Credit Risk', owner: 'You (the user who ran setup)', ownerIsInstaller: true, status: 'In Validation',
+    // Demo data: the app's own account stands in for the model developer, so the person who installs the app can approve a
+    // Tier 2 model as an independent validator on a site with no second user (an app account belongs to no Atlassian team).
+    tier: 'Tier 2', type: 'Credit Risk', owner: 'Demo owner: the Model Risk Gate app account stands in for the model developer', ownerIsApp: true, status: 'In Validation',
     dueIn: 40, validatedAgo: 320, doc: true, evidence: true,
     purpose: 'Estimates one-year probability of default for corporate counterparties, used for credit limits and exposure reporting.',
     method: 'Logistic scorecard on financial ratios and qualitative factors, calibrated to internal default history with a central-tendency anchor.',
@@ -104,6 +115,7 @@ export const MODELS = [
     data: 'Annual financial statements and internal default records, 2012 to 2025.',
     monitoring: 'Quarterly discrimination and calibration tests; override rate tracking.',
     validation: 'Discriminatory power is adequate (accuracy ratio 0.58). Calibration test passed at portfolio level. Override governance reviewed and accepted. The single finding from this cycle has been closed.',
+    results: { metric: 'Accuracy ratio 0.58', threshold: '>= 0.50', sample: '3,150', months: 24, result: 'Pass' },
     findings: [{ summary: 'Override rationale not captured for large counterparties', severity: 'Low', state: 'closed', detail: 'Mandatory rationale field added to the rating workflow.' }],
   },
   {
@@ -116,6 +128,7 @@ export const MODELS = [
     data: 'Daily balance history by segment since 2015.',
     monitoring: 'Monthly comparison of realised against modelled outflows.',
     validation: 'Run-off rates are conservative relative to observed outflows in two historical episodes. Overlay governance is adequate.',
+    results: { metric: 'Modelled to observed outflow ratio 1.12', threshold: '>= 1.00', sample: '520', months: 24, result: 'Pass' },
     findings: [],
   },
   {
@@ -139,6 +152,7 @@ export const MODELS = [
     data: 'Daily returns and fundamentals for 3,400 securities.',
     monitoring: 'Monthly bias statistics by factor.',
     validation: 'Bias statistics within the 0.8 to 1.2 band for 92% of test portfolios.',
+    results: { metric: 'Test portfolios with bias statistic in band 92%', threshold: '>= 90%', sample: '260', months: 12, result: 'Pass' },
     findings: [],
   },
   {
@@ -151,6 +165,7 @@ export const MODELS = [
     data: 'Loan-level history, 2014 to 2024.',
     monitoring: 'Monthly actual-versus-expected prepayment by coupon bucket.',
     validation: 'Actual-versus-expected error within 10% for most buckets; high-coupon bucket under-predicted by 18%.',
+    results: { metric: 'Mean absolute actual-versus-expected error 9%', threshold: '<= 10%', sample: '7,800', months: 36, result: 'Pass' },
     findings: [{ summary: 'High-coupon bucket prepayments under-predicted by 18%', severity: 'Medium', state: 'open', detail: 'Refit of the incentive function requested.' }],
   },
   {
@@ -163,6 +178,7 @@ export const MODELS = [
     data: 'Exchange settlement prices.',
     monitoring: 'Daily curve sanity checks.',
     validation: 'Curve repricing of input futures is exact; seasonal shape reviewed and accepted.',
+    results: { metric: 'Largest futures repricing error 0 bp', threshold: '<= 0.5 bp', sample: '180', months: 6, result: 'Pass' },
     findings: [],
   },
   {
@@ -181,6 +197,7 @@ export const MODELS = [
     limits: 'Grid is recalibrated annually; intra-year volatility regime changes are not captured.',
     data: 'Ten years of price history by asset class.',
     monitoring: 'Quarterly haircut adequacy test.',
+    results: { metric: '10-day moves covered by the haircut 99.2%', threshold: '>= 99%', sample: '1,500', months: 12, result: 'Pass' },
     findings: [],
   },
   {
@@ -189,6 +206,7 @@ export const MODELS = [
     dueIn: -400, validatedAgo: 900, doc: false, evidence: true,
     purpose: 'Legacy liquidity score for corporate bonds. Replaced by the vendor liquidity metric.',
     validation: 'Final validation before decommissioning. Model retired after the replacement went live.',
+    results: { metric: 'Rank correlation with bid-ask spread 0.71', threshold: '>= 0.60', sample: '900', months: 12, result: 'Pass' },
     findings: [],
   },
   {
@@ -212,6 +230,7 @@ export const MODELS = [
     data: 'Account-level performance history and macroeconomic forecasts.',
     monitoring: 'Quarterly stage migration and provision coverage review.',
     validation: 'Staging rules back-tested against realised defaults; stage 2 capture rate of 71% before default. Sensitivity to scenario weights documented.',
+    results: { metric: 'Stage 2 capture before default 71%', threshold: '>= 60%', sample: '12,400', months: 36, result: 'Pass' },
     findings: [{ summary: 'Post-model adjustment methodology lacks a retirement criterion', severity: 'Low', state: 'open', detail: 'Adjustments have no documented condition for removal.' }],
   },
   // ---- AI / ML models: the same gate, plus AI risk class and impact assessment -------------
@@ -227,6 +246,8 @@ export const MODELS = [
     data: 'Four years of application, bureau and repayment performance data; protected characteristics are excluded from features and held separately for fairness testing.',
     monitoring: 'Monthly population stability, Gini and approval-rate parity by age band and sex.',
     validation: 'Out-of-time Gini of 0.61 against a development Gini of 0.64. Approval-rate parity ratio by sex of 0.94. Reason codes were reproduced independently for a sample of 200 decisions.',
+    // The demo's key-results refusal: the report says Pass, but its own metric misses its own threshold.
+    results: { metric: 'Out-of-time Gini 0.61', threshold: '>= 0.62', sample: '26,000', months: 12, result: 'Pass' },
     findings: [{ summary: 'Human review procedure for declined applications is not documented', severity: 'Medium', state: 'open', detail: 'The referral path exists in the workflow tool, but the procedure a reviewer follows to overturn a decline is not written down.' }],
   },
   {
@@ -240,6 +261,7 @@ export const MODELS = [
     data: 'Twelve years of policy and claims experience, reinsurer mortality tables.',
     monitoring: 'Quarterly actual-to-expected mortality and proxy-discrimination test on postcode features.',
     validation: 'Actual-to-expected ratio of 0.98 on the hold-out period. Proxy test showed no feature above the contribution cap. Impact assessment reviewed alongside the validation.',
+    results: { metric: 'Absolute actual-to-expected deviation 2%', threshold: '<= 5%', sample: '41,000', months: 24, result: 'Pass' },
     findings: [],
   },
   {
@@ -253,6 +275,7 @@ export const MODELS = [
     data: 'Approved response templates and product documentation. Prompts and outputs are logged for 90 days.',
     monitoring: 'Weekly sample of 50 drafts scored for accuracy and tone; edit-distance between draft and sent email.',
     validation: 'Sampled 300 drafts: 4 contained an incorrect product statement, all caught at human review. Prompt-injection test set of 60 cases passed.',
+    results: { metric: 'Drafts with an incorrect product statement 1.3%', threshold: '<= 2%', sample: '300', months: 6, result: 'Pass' },
     findings: [{ summary: 'Sampling plan for weekly accuracy review is not risk-based', severity: 'Low', state: 'open', detail: 'The weekly sample is random; complaint-related emails should be over-sampled.' }],
   },
 ];

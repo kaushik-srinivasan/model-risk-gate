@@ -68,7 +68,7 @@ const kpiTile = xcss({
 });
 
 // One headline number per tile; the strip colour carries the state, the caption says why.
-const Kpi = ({ label, value, hint, tone, icon }) => (
+const Kpi = ({ label, value, hint, tone, icon, tip }) => (
   <Box xcss={kpiTile}>
     <Stack space="space.100">
       <Box xcss={accent[tone] || accent.neutral} />
@@ -76,7 +76,9 @@ const Kpi = ({ label, value, hint, tone, icon }) => (
         <Icon glyph={icon} label="" size="small" />
         <Text size="small" weight="semibold" color="color.text.subtle">{label}</Text>
       </Inline>
-      <Heading size="xlarge">{String(value)}</Heading>
+      <Tooltip content={tip || hint}>
+        <Heading size="xlarge">{String(value)}</Heading>
+      </Tooltip>
       <Text size="small" color="color.text.subtlest">{hint}</Text>
     </Stack>
   </Box>
@@ -86,10 +88,40 @@ const heroBad = xcss({ backgroundColor: 'color.background.danger', borderRadius:
 const heroGood = xcss({ backgroundColor: 'color.background.success', borderRadius: 'border.radius', padding: 'space.300' });
 const heroStat = xcss({ backgroundColor: 'elevation.surface', borderRadius: 'border.radius', padding: 'space.150', minWidth: '132px' });
 
+// Read-only view of the gate policy in force, for everyone who can see the inventory (editing stays on the admin page).
+const PolicyView = () => {
+  const [p, setP] = useState(null);
+  useEffect(() => {
+    invoke('getPolicyView').then(setP);
+  }, []);
+  if (!p) return <Spinner size="small" />;
+  if (p.error) return <Text>{p.error}</Text>;
+  const groups = [...new Set(p.rows.map((r) => r.group))];
+  return (
+    <Stack space="space.200">
+      {p.sentences.map((t) => <Text key={t}>{t}</Text>)}
+      {groups.map((g) => (
+        <Stack key={g} space="space.050">
+          <Heading size="small">{g}</Heading>
+          {p.rows.filter((r) => r.group === g).map((r) => (
+            <Inline key={r.code} space="space.100" alignBlock="center">
+              <Lozenge appearance={r.level === 'off' ? 'default' : r.level === 'warn' ? 'moved' : 'removed'}>{r.levelLabel}</Lozenge>
+              <Text>{`${r.rule}${r.locked ? ' (locked)' : ''}${r.frameworks && r.frameworks.sr117 ? ` - SR 26-2: ${r.frameworks.sr117}` : ''}`}</Text>
+            </Inline>
+          ))}
+        </Stack>
+      ))}
+      <Text size="small" color="color.text.subtle">Jira administrators change the policy on the Model Risk Gate setup and policy page; every change is versioned. The SR 26-2 mapping is our reading, not legal advice.</Text>
+    </Stack>
+  );
+};
+
 // The status hero: the one sentence a head of model risk needs, before any chart.
 const Hero = ({ models, summary, asOf, onRefresh, loading, onPack, packing, onExport, exporting }) => {
   const active = models.filter((m) => m.bucket !== 'retired');
-  const attention = active.filter((m) => m.hasGap).length;
+  // Needs attention = a gap (overdue, missing/stale evidence, open High finding) OR blocked at the gate while in validation,
+  // so the headline count is never smaller than the "blocked" count beside it.
+  const attention = active.filter((m) => m.hasGap || (m.status === 'In Validation' && m.gate && !m.gate.ok)).length;
   const tier1 = active.filter((m) => m.tier === 'Tier 1');
   const tier1Clean = tier1.filter((m) => !m.hasGap).length;
   const parts = [
@@ -667,10 +699,10 @@ const App = () => {
         </SectionMessage>
       )}
       <Inline spread="space-between" alignBlock="stretch">
-        <Kpi icon="calendar" label="OVERDUE VALIDATIONS" value={summary.overdue} tone={summary.overdue ? 'danger' : 'success'} hint={summary.overdue ? 'past their validation due date' : 'all on schedule'} />
-        <Kpi icon="document" label="EVIDENCE GAPS" value={summary.missingEvidence + summary.staleEvidence} tone={summary.missingEvidence + summary.staleEvidence ? 'warning' : 'success'} hint={`${summary.missingEvidence} missing, ${summary.staleEvidence} stale`} />
-        <Kpi icon="warning" label="OPEN HIGH FINDINGS" value={summary.openHigh} tone={summary.openHigh ? 'danger' : 'success'} hint={`models affected; ${summary.openFindings} findings open in total`} />
-        <Kpi icon="check-circle" label="APPROVAL GATE" value={`${summary.ready} of ${summary.ready + summary.blocked}`} tone={summary.blocked ? 'warning' : 'success'} hint="models in validation pass the gate" />
+        <Kpi icon="calendar" label="OVERDUE VALIDATIONS" value={summary.overdue} tone={summary.overdue ? 'danger' : 'success'} hint={summary.overdue ? 'past their validation due date' : 'all on schedule'} tip="Models whose scheduled revalidation date has passed." />
+        <Kpi icon="document" label="EVIDENCE GAPS" value={summary.missingEvidence + summary.staleEvidence} tone={summary.missingEvidence + summary.staleEvidence ? 'warning' : 'success'} hint={`${summary.missingEvidence} missing, ${summary.staleEvidence} stale`} tip="Missing: no validation report linked. Stale: the last validation is older than the tier's limit in the gate policy." />
+        <Kpi icon="warning" label="OPEN HIGH FINDINGS" value={summary.openHigh} tone={summary.openHigh ? 'danger' : 'success'} hint={`models affected; ${summary.openFindings} findings open in total`} tip="An open High-severity finding blocks approval of that model." />
+        <Kpi icon="check-circle" label="APPROVAL GATE" value={`${summary.ready} of ${summary.ready + summary.blocked}`} tone={summary.blocked ? 'warning' : 'success'} hint="models in validation pass the gate" tip="Of the models now in validation, how many an independent validator could approve today." />
       </Inline>
       <Tabs id="mrm-tabs">
         <TabList>
@@ -678,11 +710,13 @@ const App = () => {
           <Tab>Inventory</Tab>
           <Tab>Overdue and gaps</Tab>
           <Tab>Approval gate</Tab>
+          <Tab>Gate policy (read-only)</Tab>
         </TabList>
         <TabPanel><Box paddingBlockStart="space.200" xcss={xcss({ width: '100%' })}><Overview models={models} summary={summary} byKey={byKey} asOf={data.asOf} changed={data.changed} policy={data.policy} /></Box></TabPanel>
         <TabPanel><Box paddingBlockStart="space.200" xcss={xcss({ width: '100%' })}><Inventory models={models} /></Box></TabPanel>
         <TabPanel><Box paddingBlockStart="space.200" xcss={xcss({ width: '100%' })}><Gaps models={models} /></Box></TabPanel>
         <TabPanel><Box paddingBlockStart="space.200" xcss={xcss({ width: '100%' })}><Gate models={models} /></Box></TabPanel>
+        <TabPanel><Box paddingBlockStart="space.200" xcss={xcss({ width: '100%' })}><PolicyView /></Box></TabPanel>
       </Tabs>
     </Stack>
   );

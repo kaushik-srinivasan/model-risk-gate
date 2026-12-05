@@ -66,7 +66,8 @@ test('every rule has a default among its allowed levels and a framework mapping'
 
 test('an admin can make stale evidence a blocker, and "block Tier 1" only blocks Tier 1', () => {
   const stale = { lastValidated: daysAgo(400) };
-  assert.equal(evaluateGate(model(stale)).ok, true);
+  assert.equal(evaluateGate(model({ ...stale, tier: 'Tier 2' })).ok, true); // shipped: stale blocks Tier 1 only
+  assert.deepEqual(codes(evaluateGate(model(stale)).blockers), ['STALE_EVIDENCE']);
   assert.deepEqual(codes(evaluateGate(model(stale), undefined, policy({ STALE_EVIDENCE: 'block' })).blockers), ['STALE_EVIDENCE']);
   const t1only = policy({ MISSING_DOCUMENTATION: 'block-tier1' });
   assert.equal(levelFor(t1only, 'MISSING_DOCUMENTATION', 'Tier 1'), 'block');
@@ -83,7 +84,7 @@ test('a rule switched off disappears; the evidence age limit follows the policy'
   assert.equal(a.evidenceMaxAgeDays, 90);
   assert.equal(a.flags.staleEvidence, true);
   assert.equal(a.policy, strict); // the model carries the policy it was assessed under
-  assert.deepEqual(codes(evaluateGate(a).warnings), ['STALE_EVIDENCE']); // ...and later gate calls use it
+  assert.deepEqual(codes(evaluateGate(a).blockers), ['STALE_EVIDENCE']); // ...and later gate calls use it (Tier 1: blocks)
 });
 
 test('independence levels are policy-driven: owner block can be relaxed to a warning, role check can be switched off', () => {
@@ -104,7 +105,7 @@ test('describePolicyChange, policyTable, policySentences and previewPolicy descr
   const next = policy({ STALE_EVIDENCE: 'block' }, { 'Tier 1': 180, 'Tier 2': 548, 'Tier 3': 730 });
   const changes = describePolicyChange(DEFAULT_POLICY, next);
   assert.equal(changes.length, 2);
-  assert.match(changes[0], /Warn only -> Block approval/);
+  assert.match(changes[0], /Block Tier 1, warn others -> Block approval/);
   assert.match(changes[1], /365 -> 180 days/);
   assert.deepEqual(describePolicyChange(DEFAULT_POLICY, DEFAULT_POLICY), []);
   const row = policyTable(next).find((r) => r.code === 'STALE_EVIDENCE');
@@ -209,7 +210,7 @@ test('with the strict level, not knowing the teams is a refusal (fail closed); o
   assert.equal(evaluateGate(model(), validator()).ok, true); // shipped policy: refuses a KNOWN shared team only; no team data, no finding
   assert.deepEqual(codes(evaluateGate(model({ ownerTeams: [T('t1')] }), validator({ teams: [T('t1')] }), strict).blockers), ['SHARED_TEAM']);
   // no owner user, or the app seeding demo data: the rule does not apply
-  assert.equal(evaluateGate(model({ ownerAccountId: null }), validator(), strict).ok, true);
+  assert.deepEqual(codes(evaluateGate(model({ ownerAccountId: null }), validator(), strict).blockers), ['OWNER_UNKNOWN']); // no owner: fails closed
   assert.deepEqual(independenceItems(model(), { accountId: 'app', isApp: true }, strict), []);
 });
 
@@ -377,7 +378,7 @@ test('surfaceOf tells a Rovo agent call from an external MCP call by what Atlass
 });
 
 test('a refused attempt records who, through which surface, when and why; a passing one records no reason', () => {
-  const m = assess(model({ findings: [finding('MRM-2', 'High')] }));
+  const m = assess(model({ findings: [finding('MRM-2', 'High')], ownerTeams: [] }));
   const gate = evaluateGate(m, validator({ teams: [] }));
   const e = makeAttempt({ at: '2026-12-01T10:00:00.000Z', accountId: 'val-1', displayName: 'Val', surface: 'mcp', outcome: 'refused', gate, x: explainGate(m, gate), policyVersion: 3 });
   assert.deepEqual(e.by, { accountId: 'val-1', displayName: 'Val' });

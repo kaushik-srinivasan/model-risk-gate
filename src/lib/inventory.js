@@ -1,6 +1,9 @@
 // Reads the model inventory out of Jira. Works with any "client" that exposes
 // jira(method, path, body) / conf(method, path, body) / keys(): the Forge runtime client
 // (src/lib/forge-client.js) or the plain REST client used by scripts/seed.mjs.
+import { screenReport } from './report-screen.js';
+import { requiredReportElementsFor, resultMinimumsFor } from './policy.js';
+import { checkResults } from './report-facts.js';
 import { APPROVAL_PROPERTY, ATTEMPTS_PROPERTY, DRAFTS_PROPERTY, FIELDS, ISSUE_TYPES, LINK_TYPE, MARKER_PROPERTY, REQUIRED_FIELD_COUNT, VALIDATOR_ROLE } from './config.js';
 import { DEFAULT_POLICY } from './policy.js';
 import { assess, evidenceProblemOf, ownerHistory } from './gate.js';
@@ -80,7 +83,7 @@ const opt = (v) => (v && typeof v === 'object' ? v.value : v) || null;
 /** Loads every model with its findings and derived risk attributes. */
 export async function loadInventory(client) {
   const [f, base, { projectKey }, policy] = await Promise.all([resolveFields(client), siteUrl(client), client.keys(), getPolicy(client)]);
-  const fieldList = ['summary', 'status', 'issuetype', 'issuelinks', 'updated', 'created', ...Object.values(f)];
+  const fieldList = ['summary', 'status', 'issuetype', 'issuelinks', 'updated', 'created', 'labels', ...Object.values(f)];
   const jql = `project = "${projectKey}" AND issuetype in ("${ISSUE_TYPES.model.name}", "${ISSUE_TYPES.finding.name}") ORDER BY key ASC`;
   const issues = await searchAll(client, jql, fieldList, [DRAFTS_PROPERTY, APPROVAL_PROPERTY, ATTEMPTS_PROPERTY]);
 
@@ -101,7 +104,7 @@ export async function loadInventory(client) {
   // Pages the agent published as drafts (recorded on the issues) can never be evidence, on any model.
   const draftPageIds = new Set(modelIssues.flatMap((i) => (i.properties?.[DRAFTS_PROPERTY]?.pageIds || []).map(String)));
 
-  return modelIssues.map((i) => {
+  const inputs = modelIssues.map((i) => {
     const findings = (i.fields.issuelinks || [])
       .filter((l) => l.type.name === LINK_TYPE.name)
       .map((l) => (l.outwardIssue || l.inwardIssue || {}).key)
@@ -109,7 +112,7 @@ export async function loadInventory(client) {
       .map((k) => findingsByKey[k]);
     const evidenceUrl = i.fields[f.evidence] || null;
     const ownerUser = i.fields[f.ownerUser] || null;
-    return assess({
+    return {
       key: i.key,
       url: `${base}/browse/${i.key}`,
       id: i.id,
@@ -130,9 +133,31 @@ export async function loadInventory(client) {
       aiImpactAssessmentUrl: f.aiImpactAssessment ? i.fields[f.aiImpactAssessment] || null : null,
       approval: i.properties?.[APPROVAL_PROPERTY] || null,
       attempts: i.properties?.[ATTEMPTS_PROPERTY] || null,
+      labels: i.fields.labels || [],
       findings,
-    }, undefined, policy);
+    };
   });
+  // One source of truth: models in validation get the same evidence reading (agent-draft banner, unreadable page,
+  // report sections, key results) as the validator, so every surface reports the same gate.
+  const read = await Promise.all(inputs.map((m) => (m.status === 'In Validation' && m.evidenceUrl && !m.evidenceIsDraft && !m.evidenceProblem ? withEvidenceChecks(client, base, policy, m) : m)));
+  return read.map((m) => assess(m, undefined, policy));
+}
+
+/**
+ * Reads the page behind a model's evidence link and adds what the gate needs from it: agent draft, unreadable page,
+ * the report's sections for the tier and its key results. Used by loadModelDirect and loadInventory alike.
+ */
+export async function withEvidenceChecks(client, base, policy, m) {
+  const seen = await inspectEvidencePage(client, base, m.evidenceUrl);
+  const reportScreen = !m.evidenceUrl || seen.unreadable ? null : typeof seen.body === 'string' ? screenReport(seen.body, requiredReportElementsFor(policy, m.tier)) : seen.outage ? null : { checked: false };
+  const reportResults = reportScreen && reportScreen.checked ? checkResults(seen.body, { key: m.key, name: m.name, tier: m.tier, lastValidated: m.lastValidated }, resultMinimumsFor(policy)) : null;
+  return {
+    ...m,
+    evidenceIsDraft: !!m.evidenceIsDraft || (!!m.evidenceUrl && !!seen.agentDraft),
+    evidenceProblem: m.evidenceProblem || (seen.unreadable ? 'unreadable' : null),
+    reportScreen,
+    reportResults,
+  };
 }
 
 /**
@@ -145,7 +170,7 @@ export async function loadInventory(client) {
 export async function loadModelDirect(client, idOrKey) {
   const [f, base, project, policy] = await Promise.all([resolveFields(client), siteUrl(client), getAppProject(client), getPolicy(client)]);
   if (!project) return null;
-  const fieldList = ['summary', 'status', 'issuetype', 'issuelinks', 'project', ...Object.values(f)].join(',');
+  const fieldList = ['summary', 'status', 'issuetype', 'issuelinks', 'project', 'labels', ...Object.values(f)].join(',');
   const i = await client.jira('GET', `/rest/api/3/issue/${idOrKey}?fields=${fieldList}&properties=${DRAFTS_PROPERTY},${APPROVAL_PROPERTY},${ATTEMPTS_PROPERTY}`);
   if (i.fields.issuetype.name !== ISSUE_TYPES.model.name || String(i.fields.project.id) !== String(project.id)) return null;
   const linked = (i.fields.issuelinks || [])
@@ -170,9 +195,8 @@ export async function loadModelDirect(client, idOrKey) {
   const draftPageIds = new Set([...(i.properties?.[DRAFTS_PROPERTY]?.pageIds || []).map(String), ...otherDrafts]);
   const evidenceUrl = i.fields[f.evidence] || null;
   const ownerUser = i.fields[f.ownerUser] || null;
-  // The page behind the link is looked at too: the draft list on the work item can be deleted by anyone who can edit it.
-  const seen = await inspectEvidencePage(client, base, evidenceUrl);
-  const model = assess({
+  const input = {
+    labels: i.fields.labels || [],
     key: i.key,
     url: `${base}/browse/${i.key}`,
     id: i.id,
@@ -186,15 +210,18 @@ export async function loadModelDirect(client, idOrKey) {
     validationDue: i.fields[f.validationDue] || null,
     lastValidated: i.fields[f.lastValidated] || null,
     evidenceUrl,
-    evidenceIsDraft: !!evidenceUrl && (draftPageIds.has(String(pageIdFromUrl(evidenceUrl))) || /draft/i.test(evidenceUrl) || seen.agentDraft),
-    evidenceProblem: evidenceProblemOf({ key: i.key, evidenceUrl, documentationUrl: i.fields[f.documentation] || null }) || (seen.unreadable ? 'unreadable' : null),
+    evidenceIsDraft: !!evidenceUrl && (draftPageIds.has(String(pageIdFromUrl(evidenceUrl))) || /draft/i.test(evidenceUrl)),
+    evidenceProblem: evidenceProblemOf({ key: i.key, evidenceUrl, documentationUrl: i.fields[f.documentation] || null }),
     documentationUrl: i.fields[f.documentation] || null,
     aiRiskClass: f.aiRiskClass ? opt(i.fields[f.aiRiskClass]) : null,
     aiImpactAssessmentUrl: f.aiImpactAssessment ? i.fields[f.aiImpactAssessment] || null : null,
     approval: i.properties?.[APPROVAL_PROPERTY] || null,
     attempts: i.properties?.[ATTEMPTS_PROPERTY] || null,
     findings,
-  }, undefined, policy);
+  };
+  // The page behind the link is read too (the draft list on the work item can be deleted by anyone who can edit it),
+  // through the same helper the inventory uses, so every surface sees the same gate.
+  const model = assess(await withEvidenceChecks(client, base, policy, input), undefined, policy);
   return withOwnerHistory(client, model);
 }
 
@@ -207,14 +234,16 @@ export const AGENT_DRAFT_MARK = 'Drafted by the Model Risk Validation Agent';
  */
 export async function inspectEvidencePage(client, base, evidenceUrl) {
   const id = pageIdFromUrl(evidenceUrl);
-  if (!id || !client.conf || !String(evidenceUrl).toLowerCase().startsWith(`${String(base).toLowerCase()}/wiki/`)) return { agentDraft: false, unreadable: false };
+  if (id && !client.conf) return { agentDraft: false, unreadable: false, outage: true };
+  if (!id || !String(evidenceUrl).toLowerCase().startsWith(`${String(base).toLowerCase()}/wiki/`)) return { agentDraft: false, unreadable: false };
   try {
     const page = await client.conf('GET', `/wiki/api/v2/pages/${id}?body-format=storage`);
     const body = String((page.body && page.body.storage && page.body.storage.value) || '');
-    return { agentDraft: /^\s*\[?draft\]?/i.test(page.title || '') || body.includes(AGENT_DRAFT_MARK), unreadable: false };
+    return { agentDraft: /^\s*\[?draft\]?/i.test(page.title || '') || body.includes(AGENT_DRAFT_MARK), unreadable: false, body };
   } catch (e) {
     // 404 / 403: the link goes nowhere the app can read. Any other failure (rate limit, outage) is not held against the model.
-    return { agentDraft: false, unreadable: /-> 40[34]\b/.test(String(e.message)) || e.status === 404 || e.status === 403 };
+    const gone = /-> 40[34]\b/.test(String(e.message)) || e.status === 404 || e.status === 403;
+    return { agentDraft: false, unreadable: gone, outage: !gone };
   }
 }
 
@@ -322,9 +351,21 @@ export async function validatorAccountIds(client) {
  * `appAccountId` is this app's own identity; it is only ever the actor while setup seeds demo data.
  */
 export async function getActor(client, accountId) {
-  if (!accountId) return { accountId: null, isValidator: false, isApp: false };
+  if (!accountId) return { accountId: null, isValidator: false, isApp: false, isAgent: false };
   const [validators, me] = await Promise.all([validatorAccountIds(client), client.appAccountId ? client.appAccountId() : null]);
-  return { accountId, isValidator: validators.has(accountId), isApp: !!me && me === accountId };
+  const isMe = !!me && me === accountId;
+  // The app's own account is exempt only while setup seeds demo data. Any other app or agent account (accountType "app",
+  // e.g. an AI agent or a connector acting in Jira) can never sign off.
+  const seeding = isMe && client.seedingActive ? await client.seedingActive() : false;
+  let accountType = null;
+  if (!isMe) {
+    try {
+      accountType = (await client.jira('GET', `/rest/api/3/user?accountId=${encodeURIComponent(accountId)}`)).accountType || null;
+    } catch (e) {
+      accountType = null; // unknown: treated as a person; the other independence rules still apply
+    }
+  }
+  return { accountId, isValidator: validators.has(accountId), isApp: isMe && seeding, isAgent: (isMe && !seeding) || accountType === 'app' };
 }
 
 /** True when the user may browse the app's project (the app itself reads as an admin, so it must ask). */
@@ -387,4 +428,12 @@ export function summarize(models) {
     heatmap,
     byStatus: ['Draft', 'In Validation', 'Approved'].map((s) => ({ status: s, count: active.filter((m) => m.status === s).length })),
   };
+}
+
+/** Account ids of the owners of models in validation (for refreshing team snapshots). One search, owner field only. */
+export async function ownersInValidation(client) {
+  const [f, { projectKey }] = await Promise.all([resolveFields(client), client.keys()]);
+  if (!f.ownerUser) return [];
+  const res = await searchAll(client, `project = "${projectKey}" AND issuetype = "${ISSUE_TYPES.model.name}" AND status = "In Validation"`, [f.ownerUser]);
+  return res.map((i) => (i.fields[f.ownerUser] || {}).accountId).filter(Boolean);
 }

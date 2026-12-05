@@ -50,7 +50,7 @@ test('owner history: a model that never entered In Validation uses its whole his
 
 test('clearing the owner field does not let the former owner approve', () => {
   const m = model({ ownerAccountId: null, ownersInCycle: ['owner-1'], ownerChangedBy: ['owner-1'] });
-  assert.deepEqual(codes(evaluateIndependence(m, { accountId: 'owner-1', isValidator: true })), ['APPROVER_WAS_OWNER', 'OWNER_CHANGED_BY_APPROVER']);
+  assert.deepEqual(codes(evaluateIndependence(m, { accountId: 'owner-1', isValidator: true })), ['APPROVER_WAS_OWNER', 'OWNER_CHANGED_BY_APPROVER', 'OWNER_UNKNOWN']);
 });
 
 test('reassigning the owner to someone else does not let the former owner approve', () => {

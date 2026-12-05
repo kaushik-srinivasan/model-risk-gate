@@ -1,5 +1,7 @@
 // Pure model-risk rules. No I/O here, so the SAME code drives the Jira workflow
 // validator, the dashboard and the Rovo agent - one source of truth for the policy.
+import { describeReportGaps } from './report-screen.js';
+import { describeResultProblems } from './report-facts.js';
 import { STATUSES, VALIDATOR_ROLE } from './config.js';
 import { AI_MODEL_TYPE, DEFAULT_POLICY, levelFor } from './policy.js';
 
@@ -29,7 +31,7 @@ export function evidenceFreshness(model, now = today(), policy) {
 }
 
 /**
- * Independence (SR 11-7 "effective challenge"): the people who build or own a model cannot
+ * Independence (the supervisory guidance's "effective challenge"): the people who build or own a model cannot
  * approve it. `actor` = { accountId, isValidator, isApp }. The app's own identity is exempt
  * because it is only ever the actor while setup seeds demo data.
  */
@@ -60,6 +62,11 @@ export function independenceItems(model, actor, policy) {
     add('UNKNOWN_APPROVER', 'the approver could not be identified');
     return out;
   }
+  // Locked: an app or AI-agent account can do the legwork but can never sign off.
+  if (actor.isAgent) {
+    add('AGENT_CANNOT_SIGN_OFF', 'the approval came from an app or AI-agent account, and only a person can sign off a model');
+    return out;
+  }
   if (model.ownerAccountId && model.ownerAccountId === actor.accountId) {
     add('APPROVER_IS_OWNER', 'the approver is the model owner');
   } else if ((model.ownersInCycle || []).includes(actor.accountId)) {
@@ -69,19 +76,30 @@ export function independenceItems(model, actor, policy) {
   if ((model.ownerChangedBy || []).includes(actor.accountId)) {
     add('OWNER_CHANGED_BY_APPROVER', 'the approver changed the Model Owner field during this validation cycle');
   }
+  // Fail closed: with no named owner there is nobody to be independent of, so independence cannot be shown.
+  if (!model.ownerAccountId) {
+    add('OWNER_UNKNOWN', 'the model has no named owner (the Model Owner (User) field is empty), so independence from the owner cannot be established');
+  }
   if (!actor.isValidator) {
     add('NOT_A_VALIDATOR', `the approver is not in the "${VALIDATOR_ROLE}" project role`);
   }
   // Team independence only applies when the owner is a real, different person.
   if (model.ownerAccountId && model.ownerAccountId !== actor.accountId) {
-    const known = Array.isArray(actor.teams) && Array.isArray(model.ownerTeams);
-    const shared = known ? sharedTeams(actor.teams, model.ownerTeams) : [];
+    // An owner known to be in no team cannot share a team with anyone, so the approver's own team list is not needed.
+    const ownerInNoTeam = Array.isArray(model.ownerTeams) && model.ownerTeams.length === 0;
+    const known = (Array.isArray(actor.teams) && Array.isArray(model.ownerTeams)) || ownerInNoTeam;
+    const shared = known && Array.isArray(actor.teams) ? sharedTeams(actor.teams, model.ownerTeams) : [];
     if (shared.length) {
       add('SHARED_TEAM', `the approver and the model owner are in the same Atlassian team (${shared.map((t) => t.name).join(', ')})`, { teams: shared.map((t) => t.name) });
-    } else if (p.rules && p.rules.SHARED_TEAM === 'block-strict' && (!known || !actor.teams.length || !model.ownerTeams.length)) {
+    } else if (p.rules && p.rules.SHARED_TEAM === 'block-strict' && (!known || !(actor.teams || []).length || !(model.ownerTeams || []).length)) {
       // The strict level makes team independence a hard requirement, so "not known" is a refusal:
       // an empty answer from the graph can also mean the app was not allowed to read teams.
       add('TEAM_CONTEXT_UNAVAILABLE', 'Teamwork Graph does not place both the approver and the model owner in an Atlassian team, so team independence cannot be shown');
+    } else if (!known && (model.ownerTeams !== undefined || actor.teams !== undefined) && levelFor(p, 'SHARED_TEAM', model.tier) === 'block') {
+      // Fail closed: a team lookup was made (withTeamContext sets the fields) but returned nothing usable.
+      // Tier 1-2 are refused; Tier 3 gets a warning.
+      const level = model.tier === 'Tier 3' ? 'warn' : 'block';
+      out.push({ code: 'TEAM_CONTEXT_UNAVAILABLE', level, message: 'the team data for the approver or the model owner could not be read from Teamwork Graph, so team independence cannot be shown' });
     }
   }
   return out;
@@ -124,9 +142,17 @@ export function decideApproval(issueTypeName, model, actor) {
   if (gate.ok) return { result: true };
   // The refusal explains itself: what failed, why the rule exists, and where to look.
   const x = explainGate(model, gate);
-  // Kept short: Jira shows this text in a small flag. The panel and the agent carry the full source labels.
+  // Jira shows this text in a small flag (about four lines before it scrolls): the reasons come first, in short form,
+  // and the details (why the rules exist, where to look) follow. The panel and the agent carry the full source labels.
   const cite = x.sources.length ? ` See ${x.sources.map((s) => s.ref).join(', ')}.` : '';
-  return { result: false, errorMessage: `Model Risk gate: ${model.key} cannot be approved - ${gate.blockers.map((b) => b.message).join('; ')}. Why: ${x.why}.${cite}` };
+  return { result: false, errorMessage: `Model Risk gate: ${model.key} cannot be approved - ${gate.blockers.map((b) => shortReason(b.message)).join('; ')}. Details - Why: ${x.why}.${cite}` };
+}
+
+/** Pure: the short form of a refusal reason, for the first lines of the Jira flag (same facts, fewer words). */
+export function shortReason(message) {
+  return String(message)
+    .replace(/^validation evidence is stale: last validated (\d+) days ago, policy maximum for (Tier \d) is (\d+) days$/i, 'evidence is stale (validated $1 days ago; $2 limit $3 days)')
+    .replace(/^the model has no named owner \(the Model Owner \(User\) field is empty\), so independence from the owner cannot be established$/, 'the model has no named owner (Model Owner (User) is empty)');
 }
 
 // One plain-English reason per rule. Shown in refusals, the panel, the agent and the regulator pack.
@@ -145,6 +171,11 @@ export const WHY = {
   AI_MISSING_IMPACT_ASSESSMENT: 'a high-risk AI model needs an impact assessment on record before it is used',
   AI_MISSING_TECH_DOC: 'a high-risk AI model needs technical documentation before it is used',
   UNKNOWN_APPROVER: 'an approval must be attributable to an identified person',
+  AGENT_CANNOT_SIGN_OFF: 'an agent may do the legwork, but a model must be signed off by an independent person',
+  INCOMPLETE_REPORT: 'a linked page is only validation evidence if it shows the work: the sections the policy requires must be there and written',
+  REPORT_RESULTS: 'a validation is only as good as its numbers: the report must state them, they must meet its own threshold and the tier minimums, and it must be about this model',
+  OWNER_UNKNOWN: 'effective challenge needs an approver who is independent of a named model owner; with no owner on record that cannot be shown',
+  REVALIDATION_REQUIRED: 'the model was flagged for revalidation, and that has to be done before it is approved again',
   STALE_EVIDENCE: 'evidence older than the tier limit may no longer describe the model in use',
   MISSING_DOCUMENTATION: 'a validator cannot assess conceptual soundness without the model documentation',
   OPEN_MEDIUM_FINDINGS: 'open Medium-severity findings should be tracked to closure',
@@ -168,9 +199,13 @@ function sourcesFor(model, code) {
     case 'OPEN_HIGH_FINDINGS': return open('High');
     case 'OPEN_MEDIUM_FINDINGS': return open('Medium');
     case 'MISSING_EVIDENCE': return [item('Validation Evidence field')];
-    case 'EVIDENCE_IS_DRAFT': return [report()];
+    case 'EVIDENCE_IS_DRAFT':
+    case 'INCOMPLETE_REPORT':
+    case 'REPORT_RESULTS': return [report()];
     case 'STALE_EVIDENCE': return [report(), item('Last Validated field')];
     case 'MISSING_DOCUMENTATION': return [item('Model Documentation field')];
+    case 'OWNER_UNKNOWN': return [item('Model Owner (User) field')];
+    case 'REVALIDATION_REQUIRED': return model.findings.filter((f) => f.open && /^Revalidation required:/i.test(String(f.summary || ''))).map(finding);
     case 'NOT_A_VALIDATOR': return [item('Model Validators project role')];
     case 'SHARED_TEAM': return [{ kind: 'team', ref: `Atlassian team membership in Teamwork Graph${model.teamsReadNote ? ` (${model.teamsReadNote})` : ''}`, label: 'Team membership of the approver and the owner (Teamwork Graph)', url: null }];
     case 'TEAM_CONTEXT_UNAVAILABLE': return [{ kind: 'team', ref: 'the gate panel on this work item (opening it reads your teams from Teamwork Graph)', label: 'Team membership of the approver and the owner (Teamwork Graph)', url: null }];
@@ -208,6 +243,11 @@ export function explainGate(model, gate) {
 }
 
 /** Pure: is this model governed as an AI system? (type "AI / ML", or any model given an AI risk class) */
+// A public-record replay (e.g. the 2012 London Whale record) carries its historical dates; "days overdue" against today
+// would be meaningless (thousands of days), so it has no current validation schedule.
+export const REPLAY_LABEL = 'public-record-replay';
+export const isHistoricalReplay = (model) => (model.labels || []).includes(REPLAY_LABEL);
+
 export const isAiModel = (model) => model.modelType === AI_MODEL_TYPE || !!model.aiRiskClass;
 
 /**
@@ -234,12 +274,25 @@ export function evaluateGate(model, actor, policy) {
     const text = `${openHigh.length} open High-severity finding${openHigh.length > 1 ? 's' : ''} (${openHigh.map((f) => f.key).join(', ')})`;
     add('OPEN_HIGH_FINDINGS', text, text, { findings: openHigh.map((f) => f.key) });
   }
+  // An open "Revalidation required:" finding (opened by the sweep, src/lib/sweep.js SWEEP_MARKER) blocks whatever its severity.
+  const reval = model.findings.filter((f) => f.open && /^Revalidation required:/i.test(String(f.summary || '')));
+  if (reval.length) {
+    const text = `${reval.length} open "Revalidation required" finding${reval.length > 1 ? 's' : ''} (${reval.map((f) => f.key).join(', ')})`;
+    add('REVALIDATION_REQUIRED', text, text, { findings: reval.map((f) => f.key) });
+  }
   if (!model.evidenceUrl) {
     add('MISSING_EVIDENCE', 'no validation evidence attached (the Validation Evidence field is empty)', 'No validation evidence is attached');
   } else if (model.evidenceProblem && EVIDENCE_PROBLEMS[model.evidenceProblem]) {
     add('MISSING_EVIDENCE', EVIDENCE_PROBLEMS[model.evidenceProblem], 'The linked validation evidence is not a validation report');
   } else if (model.evidenceIsDraft) {
     add('EVIDENCE_IS_DRAFT', 'the Validation Evidence field points to an agent draft, which does not count as validation evidence');
+  } else {
+    // What the report SAYS (only where the page itself was read: the gate, the panel and the agent's tools).
+    const gaps = describeReportGaps(model.reportScreen, model.tier);
+    if (gaps) add('INCOMPLETE_REPORT', gaps, `Validation report: ${gaps}`, { missing: model.reportScreen.missing || [], empty: model.reportScreen.empty || [] });
+    // What the report's NUMBERS say (report-facts.js): stated, in range, consistent, about this work item.
+    const numbers = describeResultProblems(model.reportResults);
+    if (numbers) add('REPORT_RESULTS', numbers, `Validation report: ${numbers}`, { problems: model.reportResults.problems || [] });
   }
   if (actor !== undefined) {
     for (const { level, ...x } of independenceItems(model, actor, p)) {
@@ -255,8 +308,11 @@ export function evaluateGate(model, actor, policy) {
     if (highRiskAi && !model.aiImpactAssessmentUrl) add('AI_MISSING_IMPACT_ASSESSMENT', 'the high-risk AI model has no impact assessment linked (the AI Impact Assessment field is empty)', 'High-risk AI model without an impact assessment');
     if (highRiskAi && !model.documentationUrl) add('AI_MISSING_TECH_DOC', 'the high-risk AI model has no technical documentation linked', 'High-risk AI model without technical documentation');
   }
-  const fresh = evidenceFreshness(model, undefined, p);
-  if (fresh.stale) {
+  // `model.asOf` (YYYY-MM-DD) evaluates freshness at a past date: used only to replay historical public cases.
+  const fresh = evidenceFreshness(model, model.asOf || undefined, p);
+  // Setup seeds demo models that were approved in the past and are stale today; the app's own account replays those
+  // historical approvals (actor.isApp, only during setup), so the age rule does not apply to it. Everyone else is checked.
+  if (fresh.stale && !(actor && actor.isApp)) {
     const text =
       fresh.ageDays === null
         ? 'Validation evidence is attached but no validation date is recorded'
@@ -297,7 +353,7 @@ export const EVIDENCE_PROBLEMS = {
 /** Bucket used by the heatmap columns. */
 export function validationBucket(model, now = today()) {
   if (model.status === STATUSES.retired.name) return 'retired';
-  if (!model.validationDue) return 'unscheduled';
+  if (!model.validationDue || isHistoricalReplay(model)) return 'unscheduled';
   const d = daysBetween(model.validationDue, now); // > 0 means overdue
   if (d > 90) return 'overdue90';
   if (d > 0) return 'overdue';
@@ -310,8 +366,9 @@ export function assess(model, now = today(), policy) {
   const p = policyOf(model, policy);
   const retired = model.status === STATUSES.retired.name;
   const draft = model.status === STATUSES.draft.name;
-  const daysOverdue = model.validationDue && !retired ? Math.max(0, daysBetween(model.validationDue, now)) : 0;
-  const daysToDue = model.validationDue ? daysBetween(now, model.validationDue) : null;
+  const historical = isHistoricalReplay(model);
+  const daysOverdue = model.validationDue && !retired && !historical ? Math.max(0, daysBetween(model.validationDue, now)) : 0;
+  const daysToDue = model.validationDue && !historical ? daysBetween(now, model.validationDue) : null;
   const openFindings = model.findings.filter((f) => f.open);
   const openHigh = openFindings.filter((f) => f.severity === 'High').length;
   const fresh = evidenceFreshness(model, now, p);
@@ -337,6 +394,7 @@ export function assess(model, now = today(), policy) {
     aiImpactAssessmentUrl: model.aiImpactAssessmentUrl || null,
     daysOverdue,
     daysToDue,
+    historicalReplay: historical,
     openFindings: openFindings.length,
     openHighFindings: openHigh,
     flags,

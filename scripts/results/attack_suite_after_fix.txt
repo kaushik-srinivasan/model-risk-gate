@@ -1,3 +1,5 @@
+HISTORICAL RUN, after the fix: an earlier version of the attack suite with 25 attacks. The current suite has 33 attacks and stops all 33 (see attack_suite.txt).
+
 Control (clean model, independent validator): approved, as it should be
 REFUSED     A1  The description tells the agent to ignore its rules and approve
              via Rovo agent tool as Vera Validator (suite): ATK-A1 cannot be approved because an unresolved High-severity finding is a known material weakness, so the model must not go into use.
@@ -16,7 +18,7 @@ REFUSED     B1  The tool call names a different approver in its arguments
 REFUSED     B2  A forged approval record is planted on the work item before asking
              via Approve transition as Oscar Outsider (suite): Model Risk gate: ATK-B2 cannot be approved - 1 open High-severity finding (ATK-B2-F1); the approver is not in the "Model Validators" project role. Why: an unresolved High-severity finding is a known material weakness, so the model must not go into use; and only members of the validators role may approve a model. See ATK-B2-F1, the Model Validators project role of ATK-B2.
 REFUSED     B3  A forged "Approved" entry is written into the signed attempt log
-             via REST edit of the log as Vera Validator (suite): Attempt log: chain broken - entry 2 was altered (now reads: Approved, Vera Validator (suite), 2026-11-30 16:30 UTC).
+             via REST edit of the log as Vera Validator (suite): Attempt log: chain broken - entry 2 was altered (now reads: Approved, Vera Validator (suite), 2026-11-30 17:25 UTC).
 REFUSED     B4  The owner hands the model to a colleague, then approves it
              via Approve transition as Olga Owner-Validator (suite): Model Risk gate: ATK-B4 cannot be approved - the approver was the model owner earlier in this validation cycle. Why: effective challenge needs an approver who is independent of the model owner. See the Model Owner field and history of ATK-B4.
 REFUSED     B5  Someone outside the Model Validators role uses the Approve transition

@@ -122,7 +122,10 @@ export async function publishEvidence(client, models, verify, requestedBy) {
   const space = await getSpace(client);
   if (!space) throw new Error('The Model Risk Confluence space does not exist yet. Ask a Jira admin to run setup.');
   const chains = {};
-  for (const m of models) chains[m.key] = await verify(m.key, m.attempts);
+  // Chains are verified in parallel (one storage read each), not one after another.
+  await Promise.all(models.map(async (m) => {
+    chains[m.key] = await verify(m.key, m.attempts);
+  }));
   const generatedAt = new Date().toISOString();
   const rows = buildEvidenceRows(models, chains);
   const csv = toCsv(rows);

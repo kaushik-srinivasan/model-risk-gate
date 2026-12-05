@@ -53,8 +53,13 @@ test('an unidentified approver is blocked (fail closed)', () => {
   assert.equal(evaluateGate(model(), null).ok, false);
 });
 
-test('a model with no owner user recorded only needs a validator', () => {
-  assert.deepEqual(evaluateIndependence(model({ ownerAccountId: null }), validator), []);
+test('a model with no owner user fails closed for Tiers 1-2 and warns for Tier 3', () => {
+  assert.deepEqual(codes(evaluateIndependence(model({ tier: 'Tier 1', ownerAccountId: null }), validator)), ['OWNER_UNKNOWN']);
+  assert.equal(evaluateGate(model({ tier: 'Tier 2', ownerAccountId: null }), validator).ok, false);
+  const t3 = evaluateGate(model({ tier: 'Tier 3', ownerAccountId: null }), validator);
+  assert.equal(t3.ok, true);
+  assert.ok(t3.warnings.some((w) => w.code === 'OWNER_UNKNOWN'));
+  assert.equal(evaluateGate(model({ tier: 'Unrated', ownerAccountId: null }), validator).ok, false);
 });
 
 test('the app identity (demo seeding) is exempt from independence but not from the rest of the gate', () => {

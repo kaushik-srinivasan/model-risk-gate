@@ -1,20 +1,37 @@
 import Resolver from '@forge/resolver';
+import { Queue } from '@forge/events';
+import { kvs } from '@forge/kvs';
+import { twoPersonAction } from './lib/twoperson.js';
+import { PROGRESS_KEY, pendingSteps, needsResume, recordStep } from './setup-worker.js';
 import { makeForgeClient } from './lib/forge-client.js';
-import { canBrowse, displayName, getActor, isConfigured, isJiraAdmin, loadChanges, loadInventory, loadModelDirect, summarize } from './lib/inventory.js';
+import { canBrowse, displayName, getActor, isConfigured, isJiraAdmin, loadChanges, loadInventory, loadModelDirect, ownersInValidation, summarize } from './lib/inventory.js';
 import { describeChanges } from './lib/changes.js';
 import { assess, evaluateGate, evaluateIndependence, explainGate, today } from './lib/gate.js';
-import { withTeamContext } from './lib/teamgraph.js';
+import { refreshStaleSnapshots, withTeamContext } from './lib/teamgraph.js';
 import { checkAttempts, makeAttestation, recordAttempt } from './lib/attempts.js';
-import { DEFAULT_POLICY, LEVEL_LABELS, RULES, TIER_NAMES, describePolicyChange, normalisePolicy, policyProblems, policyTable, previewPolicy } from './lib/policy.js';
+import { DEFAULT_POLICY, LEVEL_LABELS, RULES, TIER_NAMES, describePolicyChange, normalisePolicy, policyProblems, policySentences, policyTable, previewPolicy } from './lib/policy.js';
 import { FRAMEWORKS, MAPPING_DISCLAIMER, RECORD_MAPPING } from './lib/frameworks.js';
 import { publishPack } from './lib/pack.js';
 import { publishEvidence } from './lib/evidence.js';
 import { getSpace, pagePermission } from './lib/confluence.js';
 import { DEFAULT_KEYS, VALIDATOR_ROLE } from './lib/config.js';
 import { SETUP_STEPS, runSetupStep } from './lib/setup.js';
-import { runAttackSuite } from './lib/attacks.js';
+import { REPORT_ELEMENTS } from './lib/report-screen.js';
+import { ATTACKS, runAttackSuite } from './lib/attacks.js';
+import { resetJudgeDemo } from './lib/judgedemo.js';
 import { approvalGateIn } from './validator.js';
 import { requestApprovalIn } from './rovo/actions.js';
+
+/** Keeps the team snapshots the workflow validator relies on fresh (best effort; never fails the view). */
+async function healSnapshots(client, viewerId, owners) {
+  try {
+    const ids = [viewerId, ...(owners || (await ownersInValidation(client)))];
+    const n = await refreshStaleSnapshots(client, ids);
+    if (n) console.log(`refreshed ${n} team snapshot(s)`);
+  } catch (e) {
+    console.error('team snapshot refresh failed', e.message);
+  }
+}
 
 // ---- Dashboard + issue panel: read only, permission-checked per user --------
 const resolver = new Resolver();
@@ -26,16 +43,17 @@ resolver.define('getDashboard', async ({ context }) => {
   const models = await loadInventory(client);
   // "Changed since approval" for the models that have an approval record (a handful): read live history.
   const changed = [];
-  for (const m of models.filter((x) => x.approval && x.status === 'Approved').slice(0, 12)) {
+  await Promise.all(models.filter((x) => x.approval && x.status === 'Approved').slice(0, 12).map(async (m) => {
     try {
-      const full = await loadModelDirect(client, m.key);
-      const c = await loadChanges(client, full);
+      const c = await loadChanges(client, m);
       m.changes = { material: c.material, total: c.total, summary: describeChanges(c) };
       if (c.total) changed.push({ key: m.key, name: m.name, tier: m.tier, material: c.material, summary: m.changes.summary });
     } catch (e) {
       console.error('change lookup failed', m.key, e);
     }
-  }
+  }));
+  changed.sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
+  await healSnapshots(client, context.accountId, models.filter((m) => m.status === 'In Validation').map((m) => m.ownerAccountId));
   const policy = await client.policy();
   // The policy is sent once, not on every model.
   return { configured: true, asOf: today(), models: models.map(({ policy: _p, ...m }) => m), summary: summarize(models), changed, policy: { version: policy.version, updatedAt: policy.updatedAt, sharedTeam: policy.rules.SHARED_TEAM } };
@@ -43,6 +61,15 @@ resolver.define('getDashboard', async ({ context }) => {
 
 // Issue context panel on Model issues: the gate checklist for this one model, including
 // what the independence rule says about the person looking at it.
+// Read-only policy view for everyone who can see the inventory (the editable page is admin-only).
+resolver.define('getPolicyView', async ({ context }) => {
+  const client = makeForgeClient();
+  if (!(await isConfigured(client))) return { error: 'The app has not been set up yet.' };
+  if (!(await canBrowse(client, context.accountId))) return { error: 'You do not have access to the model inventory.' };
+  const policy = await client.policy();
+  return { rows: policyTable(policy), sentences: policySentences(policy), version: policy.version };
+});
+
 resolver.define('getIssueGate', async ({ context }) => {
   const client = makeForgeClient();
   const key = context.extension?.issue?.key;
@@ -52,6 +79,7 @@ resolver.define('getIssueGate', async ({ context }) => {
   if (!loaded) return { model: null };
   // Team context from Teamwork Graph, read live as the person looking at the panel.
   const { model, actor, teamContext } = await withTeamContext(client, loaded, await getActor(client, context.accountId));
+  await healSnapshots(client, context.accountId);
   const reasons = evaluateIndependence(model, actor);
   let changes = null;
   try {
@@ -77,6 +105,31 @@ resolver.define('getIssueGate', async ({ context }) => {
 
 // A Jira administrator vouches for log entries written before signing existed. Appends one signed
 // attestation entry (who, when, how many, their fingerprint); the old entries themselves are not rewritten.
+// "Reset this demo model": puts a labelled demo model that is Approved back In Validation (the workflow's own
+// "Start revalidation"). Any viewer with browse access may use it; real models (no label) are never touched.
+resolver.define('resetDemoModel', async ({ context }) => {
+  const client = makeForgeClient();
+  const key = context.extension?.issue?.key;
+  if (!key || !(await isConfigured(client)) || !(await canBrowse(client, context.accountId))) return { reset: false };
+  const keys = await resetJudgeDemo(client, { force: true, only: key });
+  console.log(`demo reset by ${context.accountId}: ${keys.join(', ') || 'nothing to reset'}`);
+  return { reset: keys.includes(key) };
+});
+
+// "Try the two-person rule with one account" on the labelled demo model (see src/lib/twoperson.js). Jira admins only.
+resolver.define('twoPersonDemo', async ({ payload, context }) => {
+  const client = makeForgeClient();
+  const key = context.extension?.issue?.key;
+  try {
+    if (!key || !(await isConfigured(client)) || !(await isJiraAdmin(client, context.accountId))) return { ok: false, error: 'Only a Jira administrator can use the two-person demo.' };
+    const said = await twoPersonAction(client, key, String(payload.action), context.accountId);
+    console.log(`two-person demo ${payload.action} on ${key} by ${context.accountId}`);
+    return { ok: true, said };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
 resolver.define('attestAttempts', async ({ context }) => {
   const client = makeForgeClient();
   const key = context.extension?.issue?.key;
@@ -142,14 +195,54 @@ admin.define('getSetupStatus', async ({ context }) => {
   return { configured, modelCount, steps: SETUP_STEPS, keys: configured ? await client.keys() : DEFAULT_KEYS };
 });
 
+// Background setup: queue all steps; the worker (src/setup-worker.js) runs them even if the page is closed.
+admin.define('startSetup', async ({ payload, context }) => {
+  const client = makeForgeClient();
+  if (!(await isJiraAdmin(client, context.accountId))) return { ok: false, error: 'Only Jira administrators can run setup.' };
+  const steps = (payload.steps || []).map(String);
+  const at = new Date().toISOString();
+  // The run is recorded first (who, which steps, which keys), so it can be resumed whichever way it is driven.
+  const prev = (await kvs.get(PROGRESS_KEY)) || null;
+  const keep = {};
+  if (prev && prev.steps) for (const [k, v] of Object.entries(prev.steps)) if (v && v.state === 'done' && steps.includes(k)) keep[k] = v;
+  await kvs.set(PROGRESS_KEY, { steps: keep, running: true, startedAt: at, lastActivityAt: at, queued: steps, accountId: context.accountId, keys: payload.keys, mode: 'background' });
+  try {
+    await new Queue({ key: 'mrm-setup' }).push([{ body: { steps } }]);
+    return { ok: true };
+  } catch (e) {
+    // No background queue on this site: the page drives the steps, and the five-minute trigger resumes them if the page closes.
+    console.error('setup queue push failed; page-driven setup with background resume', e.message);
+    const p = await kvs.get(PROGRESS_KEY);
+    await kvs.set(PROGRESS_KEY, { ...p, mode: 'page' });
+    return { ok: false, error: e.message };
+  }
+});
+// Called by the setup page when it opens: a run left half-way is resumed (steps are idempotent).
+admin.define('resumeInfo', async ({ context }) => {
+  const client = makeForgeClient();
+  if (!(await isJiraAdmin(client, context.accountId))) return { forbidden: true };
+  const p = (await kvs.get(PROGRESS_KEY)) || null;
+  const failed = !!p && Object.values(p.steps || {}).some((s) => s && s.state === 'failed');
+  return { progress: p, pending: failed ? [] : pendingSteps(p), resume: needsResume(p) };
+});
+admin.define('getSetupProgress', async ({ context }) => {
+  const client = makeForgeClient();
+  if (!(await isJiraAdmin(client, context.accountId))) return { forbidden: true };
+  return (await kvs.get(PROGRESS_KEY)) || null;
+});
+
 admin.define('runSetupStep', async ({ payload, context }) => {
   const client = makeForgeClient();
   try {
     if (!(await isJiraAdmin(client, context.accountId))) return { ok: false, error: 'Only Jira administrators can run setup.' };
-    const detail = await runSetupStep(client, payload.step, { accountId: context.accountId, keys: payload.keys });
+    const prog = (await kvs.get(PROGRESS_KEY)) || {};
+    const keys = payload.keys || (payload.step === 'jira' ? prog.keys : undefined);
+    const detail = await runSetupStep(client, payload.step, { accountId: prog.accountId || context.accountId, keys });
+    await recordStep(payload.step, { state: 'done', detail });
     return { ok: true, detail };
   } catch (e) {
     console.error('setup step failed', payload.step, e);
+    await recordStep(payload.step, { state: 'failed', detail: e.message }).catch(() => {});
     return { ok: false, error: e.message };
   }
 });
@@ -167,6 +260,7 @@ admin.define('getPolicy', async ({ context }) => {
     policy,
     defaults: DEFAULT_POLICY,
     rules: rulesForUi(),
+    reportElements: REPORT_ELEMENTS.map((e) => ({ id: e.id, label: e.label, sr117: e.sr117 })),
     tiers: TIER_NAMES,
     table: policyTable(policy),
     frameworks: FRAMEWORKS,
@@ -225,9 +319,38 @@ admin.define('runAttackSuite', async ({ context }) => {
   }
 });
 
+// One click, no second user needed: the real gate decides two sandbox approvals - a validator on the same Atlassian team as
+// the owner (refused, team named) and one on a different team (approved). Sandbox people; nothing on the site changes.
+admin.define('runTeamDemo', async ({ context }) => {
+  const client = makeForgeClient();
+  try {
+    if (!(await isJiraAdmin(client, context.accountId))) return { error: 'Only Jira administrators can run the demo.' };
+    if (!(await isConfigured(client))) return { error: 'Run setup first.' };
+    const out = await runAttackSuite(client, { approve: approvalGateIn, request: requestApprovalIn }, ATTACKS.filter((a) => a.id === 'B7'));
+    const b7 = out.results[0];
+    return { sameTeam: { refused: b7.refused, reason: b7.reason }, otherTeam: { approved: out.control.passed, reason: out.control.passed ? 'Approved: no shared team, and every other check passes.' : out.control.reason } };
+  } catch (e) {
+    console.error('team demo failed', e);
+    return { error: `The demo could not run: ${e.message}` };
+  }
+});
+
 export const adminHandler = admin.getDefinitions();
 
 // ---- Workflow validator, approval record trigger, Rovo actions --------------
 export { approvalGate } from './validator.js';
 export { onIssueUpdated } from './approval-record.js';
+export { setupWorker, setupResume } from './setup-worker.js';
+
+/** Hourly: puts labelled judge-demo models that were approved back In Validation, so the success path is always open. */
+export async function judgeDemoReset() {
+  try {
+    const client = makeForgeClient();
+    if (!(await isConfigured(client))) return;
+    const keys = await resetJudgeDemo(client);
+    if (keys.length) console.log(`judge demo reset: ${keys.join(', ')}`);
+  } catch (e) {
+    console.error('judge demo reset failed', e.message);
+  }
+}
 export { listModelGaps, getModelDossier, checkApprovalReadiness, publishValidationSummary, whatChangedSinceApproval, generateRegulatorPack, getGatePolicy, getRegulatorPackData, getTeamContext, requestApproval, planRevalidationSweep, runRevalidationSweep } from './rovo/actions.js';

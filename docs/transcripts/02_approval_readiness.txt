@@ -1,19 +1,57 @@
+Captured 2026-12-01T19:00:01.610Z on one-atlas-otsx (production app), asked as Kaushik in Rovo Chat. Unedited.
+
 Sent by user
 
 Can the EM FX Vol Surface model be approved? What is blocking it?
 
 Sent by Rovo
 
-No, the EM FX Vol Surface v3 (https://one-atlas-otsx.atlassian.net/browse/MRM-1) cannot be approved at this time.
+No, the EM FX Vol Surface v3 model (
+MRM-1: EM FX Vol Surface v3
+In Validation
+) cannot be approved at this time.
 
-The following blocker is preventing approval:
+MRM-1 cannot be approved because an unresolved High-severity finding is a known material weakness, so the model must not go into use; and evidence older than the tier limit may no longer describe the model in use.
 
-1 open High-severity finding: https://one-atlas-otsx.atlassian.net/browse/MRM-2 - Wing extrapolation produces calendar arbitrage in illiquid tenors (TRY, ZAR, EGP).
+Blockers:
 
-Additionally, there are warnings that should be addressed:
+1 open High-severity finding (
+MRM-2: Wing extrapolation produces calendar arbitrage in illiquid tenors (TRY, ZAR, EGP)
+Open
+): "Wing extrapolation produces calendar arbitrage in illiquid tenors (TRY, ZAR, EGP)".
 
-Stale Validation Evidence: The last validation was 378 days ago, which exceeds the 365-day policy maximum for Tier 1 models.
+Stale validation evidence: The last validation was 379 days ago, which exceeds the 365-day policy limit for Tier 1 models.
 
-Open Medium-severity finding: https://one-atlas-otsx.atlassian.net/browse/MRM-3 - Stale-quote filter threshold is not documented or back-tested.
+Independence:
+You cannot approve this model because you are recorded as the model owner in the Jira field "Model Owner (User)". Approval must be granted by an independent validator who is not the owner.
+
+Sources:
+
+MRM-2: Wing extrapolation produces calendar arbitrage in illiquid tenors (TRY, ZAR, EGP)
+Open
+
+Validation Report - EM FX Vol Surface v3
+
+MRM-1: EM FX Vol Surface v3
+In Validation
+
+Good response
+Bad response
+Copy
+Share chat up to this point
+Debug response
+How can MRM-1 be remediated?
+Who can approve MRM-1?
+What are the remaining open findings?
+
+Describe what you want to know or do next
 
 
+Add
++3
+Auto
+Start dictation
+Submit
+Uses AI. Verify results.﻿
+, (opens new window)
+Resize panel

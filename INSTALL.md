@@ -18,10 +18,11 @@ Demo video (2:18): https://youtu.be/4_Scs5ITwDU
    Reply Assistant (GenAI)* set *Model Owner (User)* to them, expand the *Model risk gate* panel, then **Approve**.
    Refused, naming the team.
 7. MCP: admin.atlassian.com **> Apps > Sites > your site > Connected apps > Model Risk Gate > Tools > Enable tools**,
-   then:
+   then, in any MCP client (e.g. Cursor, VS Code, Zed), add a remote HTTP MCP server named
+   `model-risk-gate` with this URL and log in when the client asks:
 
    ```
-   claude mcp add --transport http model-risk-gate https://mcp.atlassian.com/forge/426a883d-ab2a-4a14-ab2d-d629e6ee0fc1
+   https://mcp.atlassian.com/forge/426a883d-ab2a-4a14-ab2d-d629e6ee0fc1
    ```
 
 All data is synthetic. Privacy policy: [PRIVACY.md](PRIVACY.md)

@@ -35,7 +35,7 @@ export function runPublicDocs(folder, today = new Date().toISOString().slice(0, 
 const md = ({ today, docs, plan }) => {
   const lines = [`# Public model documentation, screened ${today}`, '', 'Keyword screen plus the app\'s own gate and sweep planner. A gap means the document does not say; it is not a statement about the publisher\'s internal controls.', ''];
   for (const d of docs) {
-    lines.push(`## ${d.key} ${d.name}`, '', `Source: ${d.url} (sha256 of the saved copy ${d.sha256.slice(0, 16)}..., ${d.characters} characters screened)`, '', '| SR 11-7 element | In the document? | Passage |', '|---|---|---|');
+    lines.push(`## ${d.key} ${d.name}`, '', `Source: ${d.url} (sha256 of the saved copy ${d.sha256.slice(0, 16)}..., ${d.characters} characters screened)`, '', '| SR 26-2 element | In the document? | Passage |', '|---|---|---|');
     for (const s of d.screen) lines.push(`| ${s.label} (${s.sr117}) | ${s.found ? 'yes' : '**not found**'} | ${s.found ? s.passage.replace(/\|/g, '/') : ''} |`);
     const sel = plan.selected.find((c) => c.key === d.key);
     lines.push('', `Gate: ${d.gate.ok ? 'would pass' : `refuses approval - ${d.gate.blockers.map((b) => b.message).join('; ')}`}.`, `Sweep: ${sel ? `selected, ${sel.findingSeverity} finding - ${sel.reasons.join('; ')}` : 'not selected'}.`, '');

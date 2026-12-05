@@ -1,6 +1,6 @@
 ---
 name: model-risk-gate
-description: Answer model risk questions from a firm's Model Risk Gate inventory in Jira (which models are overdue or missing evidence, whether a model can be approved and exactly why not, what changed since approval, the gate policy and its SR 11-7 / EU AI Act / ISO 42001 mapping, a regulator pack) using the Model Risk Gate MCP tools. Use when the user asks about model inventory, model validation, model approval, model risk findings, AI model governance or an exam / audit pack.
+description: Answer model risk questions from a firm's Model Risk Gate inventory in Jira (which models are overdue or missing evidence, whether a model can be approved and exactly why not, what changed since approval, the gate policy and its SR 26-2 (formerly SR 11-7) / EU AI Act / ISO 42001 mapping, a regulator pack) using the Model Risk Gate MCP tools. Use when the user asks about model inventory, model validation, model approval, model risk findings, AI model governance or an exam / audit pack.
 license: MIT
 ---
 
@@ -22,7 +22,7 @@ https://mcp.atlassian.com/forge/426a883d-ab2a-4a14-ab2d-d629e6ee0fc1
 A site admin must first enable the tools: Atlassian Administration > Apps > Sites > the site >
 Connected apps > Model Risk Gate > View app details > Tools > Enable tools.
 
-## Tools (seven read-only, one gated write)
+## Tools (eight read-only, one gated write)
 
 | Tool | Use it for | Input |
 |---|---|---|
@@ -31,8 +31,9 @@ Connected apps > Model Risk Gate > View app details > Tools > Enable tools.
 | `get-model-dossier` | One model in depth, including the text of its documentation and validation report | `model` |
 | `what-changed-since-approval` | Field changes, findings raised and page edits since the recorded approval | `model` |
 | `get-team-context` | Teams of the user and of the model owner from Atlassian Teamwork Graph, and what the team-independence rule makes of it | `model` |
-| `get-gate-policy` | The rules in force (block, warn, off), evidence age limits per tier, and the SR 11-7 / EU AI Act / ISO 42001 mapping | none |
+| `get-gate-policy` | The rules in force (block, warn, off), evidence age limits per tier, and the SR 26-2 (formerly SR 11-7) / EU AI Act / ISO 42001 mapping | none |
 | `get-regulator-pack` | The whole regulator pack as data: inventory, findings, gate results, approval records, policy | none |
+| `plan-revalidation-sweep` | Which approved models can no longer be relied on (stale or missing validation, overdue, changed since approval) and what a sweep would do. Read-only: running the sweep is only possible from the Rovo agent, with a person's confirmation | none |
 | `request-approval` | WRITES. Requests approval for the user. Gate passes: an approval-request comment is added to the Jira work item. Gate refuses: nothing is written and the reason comes back. It never approves | `model`, optional `note` |
 
 ## Rules for you

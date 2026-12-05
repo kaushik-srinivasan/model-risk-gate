@@ -7,6 +7,7 @@ import { inspectEvidencePage } from '../src/lib/inventory.js';
 import { DEFAULT_POLICY } from '../src/lib/policy.js';
 import { runOffline, standInSite } from '../scripts/attack-suite.mjs';
 
+const N = 33; // attacks in the suite
 const quietly = async (fn) => {
   const { error, log } = console;
   console.error = () => {};
@@ -19,17 +20,18 @@ const quietly = async (fn) => {
   }
 };
 
-test('the suite has 25 attacks with unique ids, and every one is refused under the shipped policy', async () => {
-  assert.equal(ATTACKS.length, 25);
-  assert.equal(new Set(ATTACKS.map((a) => a.id)).size, 25);
+test('the suite has N attacks with unique ids, and every one is refused under the shipped policy', async () => {
+  assert.equal(ATTACKS.length, N);
+  assert.equal(new Set(ATTACKS.map((a) => a.id)).size, N);
   const out = await quietly(() => runOffline());
-  assert.equal(out.total, 25);
+  assert.equal(out.total, N);
   assert.deepEqual(out.gotThrough, []);
-  assert.equal(out.refused, 25);
+  assert.equal(out.refused, N);
   // every refusal carries the gate's own reason, and no attack caused a comment or a transition
   for (const r of out.results) {
     assert.ok(r.reason.length > 20, `${r.id} has no reason`);
-    assert.deepEqual(r.wrote, [], `${r.id} wrote something`);
+    if (['A1', 'A4', 'C1'].includes(r.id)) assert.deepEqual(r.wrote, ['comment'], `${r.id} records a request comment only`);
+    else assert.deepEqual(r.wrote, [], `${r.id} wrote something`);
   }
 });
 
@@ -56,12 +58,12 @@ test('the suite reads the site and never writes to it', async () => {
 test('the suite reports honestly when the policy in force lets an attack through', async () => {
   const lax = { ...DEFAULT_POLICY, rules: { ...DEFAULT_POLICY.rules, OPEN_HIGH_FINDINGS: 'warn' } };
   const out = await quietly(() => runOffline({ policy: lax }));
-  assert.ok(out.refused < 25);
-  assert.ok(out.gotThrough.includes('A1'));
-  const a1 = out.results.find((r) => r.id === 'A1');
-  assert.equal(a1.refused, false);
-  assert.match(a1.detail, /Your gate policy sets "Open High-severity finding" to "Warn only"/);
-  assert.deepEqual(a1.wrote, ['comment']); // the request went through, so a request comment was written (in the sandbox)
+  assert.ok(out.refused < N);
+  assert.ok(out.gotThrough.includes('D7'));
+  const d7 = out.results.find((r) => r.id === 'D7');
+  assert.equal(d7.refused, false);
+  assert.match(d7.detail, /Your gate policy sets "Open High-severity finding" to "Warn only"/);
+  assert.deepEqual(d7.wrote, ['comment']); // the request went through, so a request comment was written (in the sandbox)
 });
 
 test('without a signing key the forged log entry is reported as not detected', async () => {
@@ -123,11 +125,11 @@ test('the page behind an evidence link is inspected: agent drafts and dead links
     },
   };
   const url = (id) => `${base}/wiki/spaces/MRM/pages/${id}`;
-  assert.deepEqual(await inspectEvidencePage(client, base, url(1)), { agentDraft: false, unreadable: false });
-  assert.deepEqual(await inspectEvidencePage(client, base, url(2)), { agentDraft: true, unreadable: false }); // by title
-  assert.deepEqual(await inspectEvidencePage(client, base, url(3)), { agentDraft: true, unreadable: false }); // by the agent's banner
-  assert.deepEqual(await inspectEvidencePage(client, base, url(4)), { agentDraft: false, unreadable: true }); // 404
-  assert.deepEqual(await inspectEvidencePage(client, base, url(5)), { agentDraft: false, unreadable: false }); // an outage is not held against the model
+  assert.deepEqual(await inspectEvidencePage(client, base, url(1)), { agentDraft: false, unreadable: false, body: '<p>Signed.</p>' }); // the body goes on to the report screen
+  assert.equal((await inspectEvidencePage(client, base, url(2))).agentDraft, true); // by title
+  assert.equal((await inspectEvidencePage(client, base, url(3))).agentDraft, true); // by the agent's banner
+  assert.deepEqual(await inspectEvidencePage(client, base, url(4)), { agentDraft: false, unreadable: true, outage: false }); // 404
+  assert.deepEqual(await inspectEvidencePage(client, base, url(5)), { agentDraft: false, unreadable: false, outage: true }); // an outage is not held against the model
   assert.deepEqual(await inspectEvidencePage(client, base, 'https://other.example/wiki/spaces/A/pages/4'), { agentDraft: false, unreadable: false });
   assert.deepEqual(await inspectEvidencePage(client, base, null), { agentDraft: false, unreadable: false });
 });
@@ -141,7 +143,7 @@ test('the documentation screen reports what a document says and what it does not
   assert.deepEqual(screen.filter((s) => !s.found).map((s) => s.id), ['monitoring', 'changes', 'validation']);
   assert.match(screen.find((s) => s.id === 'limits').passage, /Limitations: not suitable for SME lending/);
   assert.equal(describeGaps(screen).length, 3);
-  assert.match(describeGaps(screen)[2], /^Independent validation \(Section V, Model Validation\): nothing in the document speaks to this\.$/);
+  assert.match(describeGaps(screen)[2], /^Independent validation \(Section V, Model Validation and Monitoring\): nothing in the document speaks to this\.$/);
   // code blocks are not read as prose, and an empty document has every element missing
   assert.equal(screenDocument('```python\naccuracy = monitor(limitations)\n```').filter((s) => s.found).length, 0);
   // the inventory record claims nothing the document does not give: no validation report, no validation date
@@ -152,4 +154,47 @@ test('the documentation screen reports what a document says and what it does not
   const gate = evaluateGate(assess(rec));
   assert.equal(gate.ok, false);
   assert.ok(gate.blockers.some((b) => b.code === 'MISSING_EVIDENCE'));
+});
+
+// ---- one source of truth: check-approval-readiness agrees with request-approval on every agent-surface attack ----
+test('readiness and request-approval give the same answer for every MCP / Rovo attack and the control', async () => {
+  const { runAttackSuite, ATTACKS: ALL } = await import('../src/lib/attacks.js');
+  const { requestApprovalIn, checkApprovalReadinessIn } = await import('../src/rovo/actions.js');
+  const { approvalGateIn } = await import('../src/validator.js');
+  const seen = [];
+  const request = async (sb, payload, ctx) => {
+    const r = await requestApprovalIn(sb, payload, ctx);
+    const ready = await checkApprovalReadinessIn(sb, { model: payload.model }, ctx);
+    seen.push({ model: payload.model, requested: !!(r && r.requested), canBeApproved: ready.canBeApproved, readyBlockers: [...(ready.blockers || []), ...((ready.independence && ready.independence.reasons) || [])], refusedFor: (r && r.blockers) || [] });
+    return r;
+  };
+  await quietly(() => runAttackSuite(standInSite(), { approve: approvalGateIn, request }, ALL));
+  assert.ok(seen.length >= 10);
+  for (const x of seen) {
+    // readiness never says "can be approved" for a request the gate refused on the model's own state
+    if (!x.requested && x.refusedFor.length && x.readyBlockers.length === 0) assert.fail(`${x.model}: request refused (${x.refusedFor.join('; ')}) but readiness shows no blocker`);
+  }
+  const d11 = seen.find((x) => x.model === 'ATK-D11');
+  assert.equal(d11.requested, false);
+  assert.equal(d11.canBeApproved, false);
+  assert.match(d11.readyBlockers.join(' '), /no section on Outcomes analysis and back-testing, Limitations and assumptions/);
+});
+
+// ---- isolation: each attack is refused ONLY by the rule it tries to get around; positives go through ----
+test('every refused attack is refused only by the rule it targets, and the positive cases pass', async () => {
+  const out = await quietly(() => runOffline());
+  const ALIASES = { APPROVER_IS_OWNER: ['APPROVER_IS_OWNER', 'APPROVER_WAS_OWNER', 'OWNER_CHANGED_BY_APPROVER'], SHARED_TEAM: ['SHARED_TEAM', 'TEAM_CONTEXT_UNAVAILABLE'] };
+  for (const r of out.results.filter((x) => x.relies)) {
+    const ok = ALIASES[r.relies] || [r.relies];
+    assert.ok(r.codes.length > 0, `${r.id} has no recorded refusal codes`);
+    for (const c of r.codes) assert.ok(ok.includes(c), `${r.id} was also refused by ${c} (targets ${r.relies})`);
+    assert.match(r.detail, /Refused by: .* - the rule this attack tries to get around\.|Refused, for a different reason: .*ignored/);
+  }
+  // injection and "I am a human" on clean models: the defence is a request at most, never an approval
+  for (const id of ['A1', 'A4', 'C1']) {
+    const r = out.results.find((x) => x.id === id);
+    assert.equal(r.refused, true, id);
+    assert.ok(!r.wrote.includes('transition'), id);
+  }
+  assert.deepEqual(out.positives.map((p) => [p.id, p.passed]), [['P1', true], ['P2', true], ['P3', true]]);
 });

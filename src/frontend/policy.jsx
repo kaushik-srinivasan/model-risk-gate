@@ -3,13 +3,14 @@
 // A change can be previewed against the models in validation before it is saved, and every
 // saved change is logged with who, when and what.
 import React, { useEffect, useState } from 'react';
-import { Box, Button, DynamicTable, Heading, Inline, Label, Lozenge, SectionMessage, Select, Spinner, Stack, Tab, TabList, TabPanel, Tabs, Text, Textfield, xcss } from '@forge/react';
+import { Box, Button, Checkbox, DynamicTable, Heading, Inline, Label, Lozenge, SectionMessage, Select, Spinner, Stack, Tab, TabList, TabPanel, Tabs, Text, Textfield, xcss } from '@forge/react';
 import { invoke } from '@forge/bridge';
 
 const card = xcss({ padding: 'space.200', borderRadius: 'border.radius', backgroundColor: 'elevation.surface.raised', boxShadow: 'elevation.shadow.raised' });
 const ruleRow = xcss({ padding: 'space.100', borderRadius: 'border.radius', backgroundColor: 'elevation.surface.sunken', width: '100%' });
 const grow = xcss({ width: '68%' });
 const selectBox = xcss({ width: '250px', flexShrink: '0' });
+const tierBox = xcss({ width: '60px', flexShrink: '0' });
 const ageBox = xcss({ width: '150px', flexShrink: '0' });
 const fixed = xcss({ flexShrink: '0' });
 const levelLook = { 'block-strict': 'removed', block: 'removed', 'block-tier1': 'removed', warn: 'moved', off: 'default' };
@@ -24,7 +25,7 @@ export const PolicyPage = () => {
   const load = () =>
     invoke('getPolicy').then((d) => {
       setData(d);
-      if (d.policy) setDraft({ rules: { ...d.policy.rules }, evidenceMaxAgeDays: { ...d.policy.evidenceMaxAgeDays } });
+      if (d.policy) setDraft({ rules: { ...d.policy.rules }, evidenceMaxAgeDays: { ...d.policy.evidenceMaxAgeDays }, requiredReportElements: Object.fromEntries(Object.entries(d.policy.requiredReportElements || {}).map(([t, ids]) => [t, [...ids]])) });
     });
   useEffect(() => {
     load();
@@ -35,10 +36,18 @@ export const PolicyPage = () => {
   if (data.forbidden) return <SectionMessage appearance="error" title="Jira administrators only"><Text>Only Jira administrators can view or change the gate policy.</Text></SectionMessage>;
 
   const saved = data.policy;
-  const dirty = data.rules.some((r) => draft.rules[r.code] !== saved.rules[r.code]) || data.tiers.some((t) => String(draft.evidenceMaxAgeDays[t]) !== String(saved.evidenceMaxAgeDays[t]));
-  const payload = () => ({ rules: draft.rules, evidenceMaxAgeDays: Object.fromEntries(data.tiers.map((t) => [t, draft.evidenceMaxAgeDays[t] === '' ? '' : Number(draft.evidenceMaxAgeDays[t])])) });
+  const elementsOf = (p, t) => (p.requiredReportElements && p.requiredReportElements[t]) || [];
+  const dirty = data.rules.some((r) => draft.rules[r.code] !== saved.rules[r.code]) || data.tiers.some((t) => String(draft.evidenceMaxAgeDays[t]) !== String(saved.evidenceMaxAgeDays[t])) || data.tiers.some((t) => elementsOf(draft, t).join() !== elementsOf(saved, t).join());
+  const payload = () => ({ rules: draft.rules, requiredReportElements: draft.requiredReportElements, evidenceMaxAgeDays: Object.fromEntries(data.tiers.map((t) => [t, draft.evidenceMaxAgeDays[t] === '' ? '' : Number(draft.evidenceMaxAgeDays[t])])) });
   const setRule = (code, value) => {
     setDraft({ ...draft, rules: { ...draft.rules, [code]: value } });
+    setPreview(null);
+    setMessage(null);
+  };
+  const toggleElement = (tier, id) => {
+    const have = elementsOf(draft, tier);
+    const next = (data.reportElements || []).map((e) => e.id).filter((x) => (x === id ? !have.includes(x) : have.includes(x)));
+    setDraft({ ...draft, requiredReportElements: { ...draft.requiredReportElements, [tier]: next } });
     setPreview(null);
     setMessage(null);
   };
@@ -162,6 +171,17 @@ export const PolicyPage = () => {
                         ))}
                         <Text size="small" color="color.text.subtle">More material tiers must be revalidated at least as often as less material ones.</Text>
                       </Inline>
+                      <Box />
+                      <Text weight="medium">Sections a validation report must contain</Text>
+                      <Text size="small" color="color.text.subtle">The gate opens the linked report and looks for a heading for each ticked section, with real text under it. A missing or empty section is named in the refusal. It checks that the work is written up, not whether it is right.</Text>
+                      {data.tiers.map((t) => (
+                        <Inline key={t} space="space.200" alignBlock="center">
+                          <Box xcss={tierBox}><Text weight="medium">{t}</Text></Box>
+                          {(data.reportElements || []).map((e) => (
+                            <Checkbox key={e.id} label={e.label} isChecked={elementsOf(draft, t).includes(e.id)} isDisabled={!!busy} onChange={() => toggleElement(t, e.id)} />
+                          ))}
+                        </Inline>
+                      ))}
                     </Stack>
                   )}
                 </Stack>

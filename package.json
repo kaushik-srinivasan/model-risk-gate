@@ -7,7 +7,7 @@
   "scripts": {
     "lint": "eslint src/**/*",
     "seed": "node scripts/seed.mjs",
-    "test": "node --test tests/gate.test.mjs tests/policy.test.mjs tests/review2.test.mjs tests/changes.test.mjs tests/explain.test.mjs tests/r3.test.mjs tests/attacks.test.mjs"
+    "test": "node --test tests/gate.test.mjs tests/policy.test.mjs tests/review2.test.mjs tests/changes.test.mjs tests/explain.test.mjs tests/r3.test.mjs tests/attacks.test.mjs tests/report.test.mjs tests/results.test.mjs tests/r19.test.mjs tests/replay.test.mjs tests/cg14.test.mjs"
   },
   "devDependencies": {
     "eslint": "^8.56.0",
@@ -16,6 +16,7 @@
   "dependencies": {
     "@forge/api": "^8.5.1",
     "@forge/bridge": "7.4.0-next.4",
+    "@forge/events": "^3.0.11",
     "@forge/kvs": "^2.1.3",
     "@forge/react": "12.6.0-next.2",
     "@forge/resolver": "2.0.2",

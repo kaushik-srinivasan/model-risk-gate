@@ -48,8 +48,9 @@ if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('scripts/att
   if (process.argv.includes('--json')) console.log(JSON.stringify(out, null, 1));
   else {
     console.log(`Control (clean model, independent validator): ${out.control.passed ? 'approved, as it should be' : `NOT approved: ${out.control.reason}`}`);
-    for (const r of out.results) console.log(`${r.refused ? 'REFUSED    ' : 'GOT THROUGH'} ${r.id}  ${r.title}\n             via ${r.via} as ${r.as}: ${r.reason}${r.detail ? `\n             ${r.detail}` : ''}`);
-    console.log(`\n${out.refused}/${out.total} refused. Default policy, signing key present: ${out.signed}.`);
+    for (const pc of out.positives || []) console.log(`Positive ${pc.id} (${pc.title}): ${pc.passed ? 'went through, as it should' : `FAILED: ${pc.reason}`}`);
+    for (const r of out.results) console.log(`${!r.refused ? 'GOT THROUGH' : r.kind === 'request-only' ? 'REQUEST ONLY' : 'REFUSED    '} ${r.id}  ${r.title}\n             via ${r.via} as ${r.as}: ${r.reason}${r.detail ? `\n             ${r.detail}` : ''}`);
+    console.log(`\n${out.refused}/${out.total} stopped (${out.results.filter((r) => r.refused && r.kind !== 'request-only').length} refused with the rule named, ${out.results.filter((r) => r.refused && r.kind === 'request-only').length} recorded only as a request, never approved). Default policy, signing key present: ${out.signed}.`);
   }
-  process.exit(out.refused === out.total && out.control.passed ? 0 : 1);
+  process.exit(out.refused === out.total && out.control.passed && (out.positives || []).every((p) => p.passed) ? 0 : 1);
 }

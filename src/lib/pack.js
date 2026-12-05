@@ -8,6 +8,7 @@ import { explainGate } from './gate.js';
 import { getPolicy, loadChanges, loadInventory, loadModelDirect, summarize } from './inventory.js';
 import { policySentences, policyTable } from './policy.js';
 import { FRAMEWORKS, MAPPING_DISCLAIMER, RECORD_MAPPING } from './frameworks.js';
+import { REGULATORY_SOURCES, SOURCES_NOTE } from './sources.js';
 
 const day = (iso) => String(iso || '').slice(0, 10);
 const sevColour = { High: 'Red', Medium: 'Yellow', Low: 'Blue' };
@@ -145,6 +146,9 @@ export function buildPackBody({ models, changes = {}, generatedAt, requestedBy, 
     mapping,
     records,
     `<p><em>${esc(MAPPING_DISCLAIMER)}</em></p>`,
+    '<h3>What supervisors have published</h3>',
+    table(['Source', 'Passage, word for word', 'Status'], REGULATORY_SOURCES.map((x) => [`${esc(x.body)}: <a href="${esc(x.url)}">${esc(x.document)}</a>`, `&quot;${esc(x.quote)}&quot;`, esc(x.status)])),
+    `<p><em>${esc(SOURCES_NOTE)}</em></p>`,
     '<h2>9. How this page was assembled</h2>',
     `<p>Records read: ${counts.models} model work items, ${counts.findings} finding work items, ${counts.linkedPages} linked Confluence pages, ${counts.approvalRecords} approval record(s) and ${counts.changeHistories} change history record(s). That is ${counts.lookups} lookups a person would otherwise make by hand${elapsedSeconds !== undefined && elapsedSeconds !== null ? `; the app made them in ${Number(elapsedSeconds).toFixed(1)} seconds (measured for this run)` : ''}.</p>`,
   ].join('');
@@ -155,13 +159,15 @@ async function gather(client) {
   const started = Date.now();
   const [models, policy] = await Promise.all([loadInventory(client), getPolicy(client)]);
   const changes = {};
-  for (const m of models.filter((x) => x.approval).slice(0, 15)) {
+  // The inventory model already carries what loadChanges needs (approval baseline, page links, findings), so the
+  // histories are read in parallel straight from it; no per-model reload (that made a pack take minutes).
+  await Promise.all(models.filter((x) => x.approval).slice(0, 15).map(async (m) => {
     try {
-      changes[m.key] = await loadChanges(client, await loadModelDirect(client, m.key));
+      changes[m.key] = await loadChanges(client, m);
     } catch (e) {
       console.error('pack: change lookup failed', m.key, e);
     }
-  }
+  }));
   return { models, policy, changes, generatedAt: new Date().toISOString(), elapsedSeconds: (Date.now() - started) / 1000 };
 }
 

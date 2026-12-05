@@ -27,7 +27,7 @@ export async function approvalGateIn(client, args) {
     const ctx = await withTeamContext(client, model, actor, { as: actor.accountId });
     if (ctx.teamContext) console.log(`team context for ${model.key}: ${ctx.teamContext.status}, approver via ${ctx.teamContext.source.approver}, owner via ${ctx.teamContext.source.owner}`);
     const decision = decideApproval(type, ctx.model, ctx.actor);
-    if (!decision.result && !ctx.actor.isApp) {
+    if (!decision.result && !ctx.actor.isApp) { // only setup's seeding replay is not logged; agent attempts are
       // Jira keeps no history of a transition that did not happen, so the app does.
       const gate = evaluateGate(ctx.model, ctx.actor);
       await recordAttempt(client, model.key, makeAttempt({ at: new Date().toISOString(), accountId: ctx.actor.accountId, displayName: ctx.actor.accountId ? await displayName(client, ctx.actor.accountId) : 'Unidentified', surface: 'jira-workflow', outcome: 'refused', gate, x: explainGate(ctx.model, gate), policyVersion: ctx.model.policy && ctx.model.policy.version }));

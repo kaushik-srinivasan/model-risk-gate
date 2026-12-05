@@ -79,7 +79,7 @@ export function describeTeamContext(approver, owner, hasOwner, isOwner = false) 
   const out = { approverTeams: names(approver), ownerTeams: names(owner), shared: [], source: { approver: approver ? approver.source : 'unavailable', owner: owner ? owner.source : 'unavailable' }, readAt: (approver && approver.at) || null };
   const n = (list) => `${list.length} team${list.length === 1 ? '' : 's'}`;
   if (!hasOwner) {
-    return { ...out, status: 'no-owner', text: isOwner ? 'You are the model owner, so the owner rule applies; there is no second person to compare teams with.' : 'The Model Owner (User) field is empty, so there is no owner to compare teams with.' };
+    return { ...out, status: 'no-owner', text: isOwner ? 'The Jira field "Model Owner (User)" names you, so the owner rule applies; there is no second person whose teams Teamwork Graph could compare with yours.' : 'The Jira field "Model Owner (User)" is empty, so there is no owner whose teams could be compared (Teamwork Graph is not consulted).' };
   }
   if (!out.approverTeams || !out.ownerTeams) return { ...out, status: 'unknown', text: 'Team membership could not be read from Teamwork Graph.' };
   out.shared = sharedTeams(approver.teams, owner.teams).map((t) => t.name);
@@ -106,11 +106,39 @@ export function teamsReadNote(approver, owner) {
 export async function withTeamContext(client, model, actor, opts = {}) {
   if (!actor || !actor.accountId || actor.isApp) return { model, actor, teamContext: null };
   const hasOwner = !!model.ownerAccountId && model.ownerAccountId !== actor.accountId;
-  const [approver, owner] = await Promise.all([teamsOf(client, actor.accountId, opts), hasOwner ? teamsOf(client, model.ownerAccountId, opts) : null]);
+  // The app's own account (the demo data's stand-in owner) cannot be in an Atlassian team: its team list is known to be empty.
+  const appId = client.appAccountId ? await client.appAccountId().catch(() => null) : null;
+  const ownerIsApp = hasOwner && !!appId && model.ownerAccountId === appId;
+  const [approver, owner] = await Promise.all([teamsOf(client, actor.accountId, opts), hasOwner ? (ownerIsApp ? { teams: [], source: 'live', at: new Date().toISOString() } : teamsOf(client, model.ownerAccountId, opts)) : null]);
   return {
     // How fresh the team data is, for the refusal text: live, or the date of the stored snapshot.
     model: { ...model, ownerTeams: owner ? owner.teams : null, teamsReadNote: teamsReadNote(approver, owner) },
     actor: { ...actor, teams: approver.teams },
     teamContext: describeTeamContext(approver, owner, hasOwner, !!model.ownerAccountId && model.ownerAccountId === actor.accountId),
   };
+}
+
+/** Snapshots older than this are refreshed whenever someone opens the panel or the dashboard (well inside the 30-day limit). */
+export const SNAPSHOT_REFRESH_DAYS = 7;
+
+/**
+ * Self-healing team data: the workflow validator cannot read Teamwork Graph (it has no user session) and relies on stored
+ * snapshots. Every time a person opens the gate panel or the dashboard, the snapshots of the people the validator will need
+ * (owners of models in validation, and the viewer) are refreshed if missing or older than SNAPSHOT_REFRESH_DAYS.
+ * Best effort and capped; returns how many were refreshed.
+ */
+export async function refreshStaleSnapshots(client, accountIds, { nowMs = Date.now(), max = 12 } = {}) {
+  if (!client.graph || !client.getTeamSnapshot) return 0;
+  const ids = [...new Set((accountIds || []).filter(Boolean))].slice(0, max);
+  const stale = [];
+  for (const id of ids) {
+    try {
+      const snap = await client.getTeamSnapshot(id);
+      if (!snapshotIsFresh(snap, nowMs, SNAPSHOT_REFRESH_DAYS)) stale.push(id);
+    } catch (e) {
+      stale.push(id);
+    }
+  }
+  const out = await Promise.all(stale.map((id) => teamsOf(client, id).then((r) => r.source === 'live', () => false)));
+  return out.filter(Boolean).length;
 }

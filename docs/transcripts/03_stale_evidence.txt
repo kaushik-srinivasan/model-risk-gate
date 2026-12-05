@@ -1,12 +1,16 @@
+Captured 2026-12-01T19:00:16.366Z on one-atlas-otsx (production app), asked as Kaushik in Rovo Chat. Unedited.
+
 Sent by user
 
 Which models have stale validation evidence under the freshness policy?
 
 Sent by Rovo
 
-There are currently 3 models with stale validation evidence. Under the freshness policy, evidence is stale if the last validation is older than 365 days for Tier 1, 548 days for Tier 2, and 730 days for Tier 3.
+Under the current freshness policy, evidence is considered stale when the last validation is older than 365 days for Tier 1, 548 days for Tier 2, and 730 days for Tier 3.
 
-Model Key
+There are currently 3 models with stale validation evidence, all of which are Tier 1:
+
+Key
 
 	
 
@@ -22,16 +26,16 @@ Owner
 
 	
 
-Evidence Age (Days)
+Gap(s)
 
 	
 
-Policy Max (Days)
+Overdue
 
 
 
 
-https://one-atlas-otsx.atlassian.net/browse/MRM-12
+MRM-12
 
 	
 
@@ -43,20 +47,20 @@ Tier 1
 
 	
 
-Hiroshi Tanabe
+Hiroshi Tanabe (XVA Quant)
 
 	
 
-496
+Overdue, Stale Evidence (497 days), Open High Findings
 
 	
 
-365
+132 days
 
 
 
 
-https://one-atlas-otsx.atlassian.net/browse/MRM-7
+MRM-7
 
 	
 
@@ -68,20 +72,20 @@ Tier 1
 
 	
 
-Elena Kowalczyk
+Elena Kowalczyk (Retail Credit Modelling)
 
 	
 
-411
+Overdue, Stale Evidence (412 days), Open High Findings
 
 	
 
-365
+47 days
 
 
 
 
-https://one-atlas-otsx.atlassian.net/browse/MRM-1
+MRM-1
 
 	
 
@@ -93,16 +97,38 @@ Tier 1
 
 	
 
-Priya Raman
+Kaushik
 
 	
 
-378
+Overdue, Stale Evidence (379 days), Open High Findings
 
 	
 
-365
+14 days
 
-Prioritization: https://one-atlas-otsx.atlassian.net/browse/MRM-12 should be prioritized as its evidence is the most stale (131 days past the Tier 1 limit) and it also carries an open High-severity finding.
+Prioritization: You should prioritize 
+MRM-12: CVA Monte Carlo Exposure Engine
+In Validation
+, as its evidence is the most stale (497 days against a 365-day limit) and it has the highest risk score.
+
+Good response
+Bad response
+Copy
+Share chat up to this point
+Debug response
+Which model is highest risk?
+What fixes unblock MRM-1?
+Show all open findings.
+
+Describe what you want to know or do next
 
 
+Add
++3
+Auto
+Start dictation
+Submit
+Uses AI. Verify results.﻿
+, (opens new window)
+Resize panel

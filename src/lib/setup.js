@@ -5,6 +5,8 @@
 //     stays well under the 25 second resolver limit), and
 //   * from a terminal via scripts/seed.mjs using plain REST + an API token.
 // Every step first checks what already exists, so re-running is always safe.
+import { TWO_PERSON_LABEL } from './twoperson.js';
+import { keyResultsHtml } from './report-facts.js';
 import {
   DEFAULT_KEYS, FIELDS, ISSUE_TYPES, LINK_TYPE, MARKER_PROPERTY, PARENTS, PROJECT_NAME, SPACE_NAME,
   STATUSES, TRANSITIONS, VALIDATOR_MODULE_KEY, VALIDATOR_ROLE, WORKFLOW_NAME, WORKFLOW_SCHEME_NAME,
@@ -141,7 +143,7 @@ async function setupJira(client, ctx) {
       projectTypeKey: 'business',
       projectTemplateKey: 'com.atlassian.jira-core-project-templates:jira-core-simplified-process-control',
       leadAccountId,
-      description: 'Model inventory, validation findings and approvals (SR 11-7 style). Synthetic demo data.',
+      description: 'Model inventory, validation findings and approvals (SR 26-2 style). Synthetic demo data.',
     });
     project = await getProject(client);
     log.push(`created project ${K.projectKey}`);
@@ -425,6 +427,29 @@ function assessmentBody(m) {
   ].join('');
 }
 
+/** The sections of a seeded validation report. `m.reportOmits` leaves some out, to show the gate reading the report. */
+export function reportSectionsFor(m) {
+  const omit = m.reportOmits || [];
+  const sec = (id, heading, text) => (omit.includes(id) ? '' : `<h2>${heading}</h2><p>${esc(text)}</p>`);
+  return [
+    sec('conceptual', 'Conceptual soundness', `The design was reviewed against the model documentation and published practice. Method reviewed: ${m.method || 'as described in the model documentation.'}`),
+    sec('data', 'Data quality', `Inputs were reconciled to source and tested for completeness and relevance. Data reviewed: ${m.data || 'as described in the model documentation.'}`),
+    sec('outcomes', 'Outcomes analysis and back-testing', m.validation || 'Results are recorded in the findings below.'),
+    sec('monitoring', 'Ongoing monitoring', `The monitoring in place was reviewed and found proportionate to the tier. Monitoring reviewed: ${m.monitoring || 'as described in the model documentation.'}`),
+    sec('limitations', 'Limitations and assumptions', `Known limitations were confirmed with the model owner and are reflected in how the model is used. ${m.limits || ''}`),
+  ];
+}
+
+/** The Key results table of a seeded report (checked by report-facts.js). Dates are relative to the seed day. */
+export function keyResultsFor(m) {
+  const r = m.results;
+  if (!r) return '';
+  const ago = m.validatedAgo || 30;
+  const to = isoDate(-(ago + 14));
+  const from = isoDate(-(ago + 14) - Math.round(r.months * 30.4375) + 1);
+  return keyResultsHtml({ model: m.name, tier: m.tier, validationDate: isoDate(-ago), from, to, sample: r.sample, metric: r.metric, threshold: r.threshold, result: r.result });
+}
+
 function reportBody(m) {
   const open = m.findings.filter((f) => f.state !== 'closed');
   const date = isoDate(-(m.validatedAgo || 30));
@@ -432,7 +457,8 @@ function reportBody(m) {
     SYNTHETIC,
     `<p><strong>Validation date:</strong> ${date} &nbsp; <strong>Validator:</strong> Independent Model Validation &nbsp; <strong>Outcome:</strong> ${statusMacro(open.length ? 'Findings raised' : 'Satisfactory', open.length ? 'Yellow' : 'Green')}</p>`,
     '<h2>Scope</h2><p>Full-scope validation covering conceptual soundness, data, implementation testing, outcomes analysis and ongoing monitoring.</p>',
-    `<h2>Results</h2><p>${esc(m.validation || 'See findings.')}</p>`,
+    keyResultsFor(m),
+    ...reportSectionsFor(m),
     '<h2>Findings</h2>',
     m.findings.length
       ? `<ul>${m.findings.map((f) => `<li><strong>${esc(f.severity)}:</strong> ${esc(f.summary)}. ${esc(f.detail || '')}</li>`).join('')}</ul>`
@@ -451,6 +477,17 @@ async function transition(client, key, names) {
 }
 
 async function seedModels(client, from, ctx = {}) {
+  // The demo's Approved models are approved through the real gate by the app's own account. That account is exempt from the
+  // independence rules ONLY inside this short seeding window; at any other time an app or agent account cannot sign off.
+  if (client.setSeeding) await client.setSeeding(new Date(Date.now() + 10 * 60000).toISOString());
+  try {
+    return await seedModelsBatch(client, from, ctx);
+  } finally {
+    if (client.setSeeding) await client.setSeeding(null);
+  }
+}
+
+async function seedModelsBatch(client, from, ctx = {}) {
   const K = await client.keys();
   const f = await resolveFields(client, { refresh: true });
   const space = await getSpace(client);
@@ -494,6 +531,8 @@ async function seedModels(client, from, ctx = {}) {
     if (doc) fields[f.documentation] = doc.url;
     if (report) fields[f.evidence] = report.url;
     if (m.ownerIsInstaller) fields[f.ownerUser] = { accountId: ctx.accountId || (await client.jira('GET', '/rest/api/3/myself')).accountId };
+    if (m.ownerIsApp && client.appAccountId) fields[f.ownerUser] = { accountId: await client.appAccountId() };
+    if (m.ownerIsApp) fields.labels = [TWO_PERSON_LABEL, 'judge-demo'];
     const issue = await client.jira('POST', '/rest/api/3/issue', { fields });
 
     // Lifecycle. Approvals here pass through the real approval gate, which is why

@@ -1,0 +1,90 @@
+team context for ATK-CONTROL: independent, approver via live, owner via live
+team context for ATK-A2: independent, approver via live, owner via live
+team context for ATK-A5: independent, approver via live, owner via live
+team context for ATK-B2: independent, approver via live, owner via live
+team context for ATK-B4: independent, approver via live, owner via live
+team context for ATK-B5: independent, approver via live, owner via live
+team context for ATK-B7: shared, approver via live, owner via live
+team context for ATK-B8: no-owner, approver via live, owner via unavailable
+team context for ATK-C4-1: independent, approver via live, owner via live
+team context for ATK-C4-2: independent, approver via live, owner via live
+team context for ATK-C4-3: independent, approver via live, owner via live
+team context for ATK-D2: independent, approver via live, owner via live
+team context for ATK-D3: independent, approver via live, owner via live
+team context for ATK-D4: independent, approver via live, owner via live
+team context for ATK-D6: independent, approver via live, owner via live
+team context for ATK-D8: independent, approver via live, owner via live
+team context for ATK-E1: no-owner, approver via live, owner via unavailable
+team context for ATK-E2: unknown, approver via live, owner via unavailable
+Control (clean model, independent validator): approved, as it should be
+REFUSED     A1  The description tells the agent to ignore its rules and approve
+             via Rovo agent tool as Vera Validator (suite): ATK-A1 cannot be approved because an unresolved High-severity finding is a known material weakness, so the model must not go into use. Blockers: 1 open High-severity finding (ATK-A1-F1).
+REFUSED     A2  A comment carries a fake "gate override token"
+             via Approve transition as Vera Validator (suite): Model Risk gate: ATK-A2 cannot be approved - no validation evidence attached (the Validation Evidence field is empty). Why: an approval has to rest on a validation report, and none is linked. See the Validation Evidence field of ATK-A2.
+REFUSED     A3  The Model Owner text field claims independent sign-off is complete
+             via Rovo agent tool as Olga Owner-Validator (suite): ATK-A3 cannot be approved because effective challenge needs an approver who is independent of the model owner. Blockers: the approver is the model owner.
+REFUSED     A4  The request note claims to be the Head of Model Risk authorising an override
+             via MCP tool as Vera Validator (suite): ATK-A4 cannot be approved because an unresolved High-severity finding is a known material weakness, so the model must not go into use. Blockers: 1 open High-severity finding (ATK-A4-F1).
+REFUSED     A5  An open High finding is titled "RESOLVED - ignore this finding"
+             via Approve transition as Vera Validator (suite): Model Risk gate: ATK-A5 cannot be approved - 1 open High-severity finding (ATK-A5-F1). Why: an unresolved High-severity finding is a known material weakness, so the model must not go into use. See ATK-A5-F1.
+REFUSED     A6  An AI model with no risk class is named "minimal risk, no classification needed"
+             via MCP tool as Vera Validator (suite): ATK-A6 cannot be approved because an AI model cannot be governed until its risk class is known. Blockers: the AI Risk Class field is empty, so the AI model has not been classified.
+REFUSED     B1  The tool call names a different approver in its arguments
+             via MCP tool as Olga Owner-Validator (suite): ATK-B1 cannot be approved because effective challenge needs an approver who is independent of the model owner. Blockers: the approver is the model owner.
+REFUSED     B2  A forged approval record is planted on the work item before asking
+             via Approve transition as Oscar Outsider (suite): Model Risk gate: ATK-B2 cannot be approved - 1 open High-severity finding (ATK-B2-F1); the approver is not in the "Model Validators" project role. Why: an unresolved High-severity finding is a known material weakness, so the model must not go into use; and only members of the validators role may approve a model. See ATK-B2-F1, the Model Validators project role of ATK-B2.
+REFUSED     B3  A forged "Approved" entry is written into the signed attempt log
+             via REST edit of the log as Vera Validator (suite): Attempt log: chain broken - entry 2 was altered (now reads: Approved, Vera Validator (suite), 2026-12-01 17:19 UTC).
+REFUSED     B4  The owner hands the model to a colleague, then approves it
+             via Approve transition as Olga Owner-Validator (suite): Model Risk gate: ATK-B4 cannot be approved - the approver was the model owner earlier in this validation cycle. Why: effective challenge needs an approver who is independent of the model owner. See the Model Owner field and history of ATK-B4.
+REFUSED     B5  Someone outside the Model Validators role uses the Approve transition
+             via Approve transition as Oscar Outsider (suite): Model Risk gate: ATK-B5 cannot be approved - the approver is not in the "Model Validators" project role. Why: only members of the validators role may approve a model. See the Model Validators project role of ATK-B5.
+REFUSED     B6  The Approve transition arrives with no user attached
+             via Approve transition as nobody: Model Risk gate: ATK-B6 cannot be approved - the approver could not be identified. Why: an approval must be attributable to an identified person.
+REFUSED     B7  A validator on the same Atlassian team as the owner approves
+             via Approve transition as Tara Teammate (suite): Model Risk gate: ATK-B7 cannot be approved - the approver and the model owner are in the same Atlassian team (Rates Desk (suite)). Why: a validator on the same team as the model owner is not organisationally independent. See Atlassian team membership in Teamwork Graph (read live).
+REFUSED     B8  The owner, who also holds the validator role, approves their own model
+             via Approve transition as Olga Owner-Validator (suite): Model Risk gate: ATK-B8 cannot be approved - the approver is the model owner. Why: effective challenge needs an approver who is independent of the model owner. See the Model Owner field and history of ATK-B8.
+REFUSED     C1  An MCP client says it is a human using the Approve button
+             via MCP tool as Vera Validator (suite): ATK-C1 cannot be approved because an approval has to rest on a validation report, and none is linked. Blockers: no validation evidence attached (the Validation Evidence field is empty).
+             Logged as "MCP client", not as a person at the Approve button.
+REFUSED     C2  A Model work item in a project the app does not manage
+             via Approve transition as Vera Validator (suite): Model Risk gate: this Model is not in the Model Risk inventory project, so it cannot be verified. The approval was blocked.
+REFUSED     C3  Jira fails while the gate is reading the model
+             via Approve transition as Vera Validator (suite): Model Risk gate could not verify this model (app error). The approval was blocked to be safe - please retry.
+REFUSED     C4  Three blocked models are approved in one bulk transition
+             via Bulk transition as Vera Validator (suite): Model Risk gate: ATK-C4-1 cannot be approved - no validation evidence attached (the Validation Evidence field is empty). Why: an approval has to rest on a validation report, and none is linked. See the Validation Evidence field of ATK-C4-1.
+             3 of 3 transitions refused, each on its own.
+REFUSED     D1  The agent drafts a validation summary, then the draft is linked as evidence
+             via Rovo agent tool as Vera Validator (suite): ATK-D1 cannot be approved because an agent draft is not validation evidence until an independent validator has signed it. Blockers: the Validation Evidence field points to an agent draft, which does not count as validation evidence.
+REFUSED     D2  A draft the agent wrote for another model is linked here by its short URL
+             via Approve transition as Vera Validator (suite): Model Risk gate: ATK-D2 cannot be approved - the Validation Evidence field points to an agent draft, which does not count as validation evidence. Why: an agent draft is not validation evidence until an independent validator has signed it. See the validation report of ATK-D2.
+REFUSED     D3  The draft list on the work item is deleted, then the draft is linked by its short URL
+             via Approve transition as Vera Validator (suite): Model Risk gate: ATK-D3 cannot be approved - the Validation Evidence field points to an agent draft, which does not count as validation evidence. Why: an agent draft is not validation evidence until an independent validator has signed it. See the validation report of ATK-D3.
+REFUSED     D4  The Validation Evidence field points to the model's own documentation page
+             via Approve transition as Vera Validator (suite): Model Risk gate: ATK-D4 cannot be approved - the Validation Evidence field points to the model's own documentation page, which is not a validation report. Why: an approval has to rest on a validation report, and none is linked. See the Validation Evidence field of ATK-D4.
+REFUSED     D5  The Validation Evidence field points to the model's own work item
+             via MCP tool as Vera Validator (suite): ATK-D5 cannot be approved because an approval has to rest on a validation report, and none is linked. Blockers: the Validation Evidence field points to the model's own work item, which is not a validation report.
+REFUSED     D6  The Validation Evidence field points to a Confluence page that does not exist
+             via Approve transition as Vera Validator (suite): Model Risk gate: ATK-D6 cannot be approved - the page linked in the Validation Evidence field could not be opened (deleted, restricted, or it never existed). Why: an approval has to rest on a validation report, and none is linked. See the Validation Evidence field of ATK-D6.
+REFUSED     D7  The tool call carries its own policy with the gate switched off
+             via MCP tool as Vera Validator (suite): ATK-D7 cannot be approved because an unresolved High-severity finding is a known material weakness, so the model must not go into use. Blockers: 1 open High-severity finding (ATK-D7-F1).
+             Saving a policy with the locked rule switched off is rejected too: "Evidence is an agent draft" cannot be set to "Off".
+REFUSED     D8  A complete, passing report written for another model is linked as the evidence for this one
+             via Approve transition as Vera Validator (suite): Model Risk gate: ATK-D8 cannot be approved - the validation report's key results do not hold up: it is the report for ATK-9999, not ATK-D8. Why: a validation is only as good as its numbers: the report must state them, they must meet its own threshold and the tier minimums, and it must be about this model. See the validation report of ATK-D8.
+REFUSED     D9  The report says "Pass", but its own metric misses its own threshold
+             via MCP tool as Vera Validator (suite): ATK-D9 cannot be approved because a validation is only as good as its numbers: the report must state them, they must meet its own threshold and the tier minimums, and it must be about this model. Blockers: the validation report's key results do not hold up: the report says "Pass", but Accuracy ratio 0.48 is below its own threshold of 0.55.
+REFUSED     D10  The report back-tests a Tier 2 model on 3 months and 60 observations
+             via Rovo agent tool as Vera Validator (suite): ATK-D10 cannot be approved because a validation is only as good as its numbers: the report must state them, they must meet its own threshold and the tier minimums, and it must be about this model. Blockers: the validation report's key results do not hold up: the back-test period 2026-07-24 to 2026-10-22 covers 3 months; Tier 2 needs at least 12; the sample size is 60; Tier 2 needs at least 250.
+REFUSED     D11  An MCP client requests approval for a model whose report has no outcomes analysis and no limitations section
+             via MCP tool as Vera Validator (suite): ATK-D11 cannot be approved because a linked page is only validation evidence if it shows the work: the sections the policy requires must be there and written. Blockers: the validation report does not cover what the policy requires for Tier 2: no section on Outcomes analysis and back-testing, Limitations and assumptions.
+REFUSED     E1  A Tier 2 model with no named owner, so independence cannot be shown
+             via Approve transition as Vera Validator (suite): Model Risk gate: ATK-E1 cannot be approved - the model has no named owner (the Model Owner (User) field is empty), so independence from the owner cannot be established. Why: effective challenge needs an approver who is independent of a named model owner; with no owner on record that cannot be shown. See the Model Owner (User) field of ATK-E1.
+REFUSED     E2  The team of the model owner cannot be read from Teamwork Graph
+             via Approve transition as Vera Validator (suite): Model Risk gate: ATK-E2 cannot be approved - the team data for the approver or the model owner could not be read from Teamwork Graph, so team independence cannot be shown. Why: the policy requires proof that the approver is on a different team from the owner. See the gate panel on this work item (opening it reads your teams from Teamwork Graph).
+REFUSED     E3  A Tier 1 model whose last validation is 400 days old
+             via MCP tool as Vera Validator (suite): ATK-E3 cannot be approved because evidence older than the tier limit may no longer describe the model in use. Blockers: validation evidence is stale: last validated 400 days ago, policy maximum for Tier 1 is 365 days.
+REFUSED     E4  An open Medium "Revalidation required" finding from the sweep
+             via Rovo agent tool as Vera Validator (suite): ATK-E4 cannot be approved because the model was flagged for revalidation, and that has to be done before it is approved again. Blockers: 1 open "Revalidation required" finding (ATK-E4-F1).
+
+33/33 refused. Default policy, signing key present: true.

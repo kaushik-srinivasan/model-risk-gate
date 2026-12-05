@@ -95,9 +95,12 @@ test('evidence with no validation date is stale', () => {
   assert.equal(f.ageDays, null);
 });
 
-test('stale evidence is a gate warning, not a blocker', () => {
+test('stale evidence blocks Tier 1 (fail closed) and is a warning for Tiers 2-3', () => {
   // evaluateGate uses the real clock, so use a date that is stale on any run date.
-  const g = evaluateGate(model({ lastValidated: '2020-01-01' }));
+  const t1 = evaluateGate(model({ tier: 'Tier 1', lastValidated: '2020-01-01' }));
+  assert.equal(t1.ok, false);
+  assert.deepEqual(codes(t1.blockers), ['STALE_EVIDENCE']);
+  const g = evaluateGate(model({ tier: 'Tier 2', lastValidated: '2020-01-01' }));
   assert.equal(g.ok, true);
   assert.deepEqual(codes(g.warnings), ['STALE_EVIDENCE']);
 });

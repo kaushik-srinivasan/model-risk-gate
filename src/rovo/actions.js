@@ -25,6 +25,7 @@ const NOT_SET_UP = { error: 'The Model Risk app has not been set up on this site
 const NO_ACCESS = { error: 'You do not have permission to browse the model-risk project, so I cannot show you the inventory. Ask a Jira admin for access.' };
 
 // Compact view of a model for list answers.
+const GAP_LABELS = { overdue: 'Overdue', staleEvidence: 'Stale evidence', missingEvidence: 'Missing evidence', missingDocumentation: 'No documentation linked', openHighFindings: 'Open High-severity finding' };
 const brief = (m) => ({
   key: m.key,
   url: m.url,
@@ -35,7 +36,7 @@ const brief = (m) => ({
   status: m.status,
   validationDue: m.validationDue,
   daysOverdue: m.daysOverdue,
-  overdueLabel: m.daysOverdue ? `${m.daysOverdue} days` : 'Not overdue',
+  overdueLabel: m.historicalReplay ? 'No current date (historical public-record replay)' : m.daysOverdue ? `${m.daysOverdue} days` : 'Not overdue',
   daysUntilDue: m.daysOverdue ? null : m.daysToDue,
   lastValidated: m.lastValidated,
   hasValidationEvidence: !!m.evidenceUrl && !m.evidenceIsDraft,
@@ -45,9 +46,10 @@ const brief = (m) => ({
   ...(m.isAi ? { aiRiskClass: m.aiRiskClass || 'Not classified', aiImpactAssessmentLinked: !!m.aiImpactAssessmentUrl } : {}),
   openFindings: m.openFindings,
   openHighFindings: m.openHighFindings,
+  // Plain labels for people (the agent copies them into tables as they are).
   gaps: Object.entries(m.flags)
     .filter(([, v]) => v)
-    .map(([k]) => k),
+    .map(([k]) => GAP_LABELS[k] || k),
   riskScore: m.riskScore,
 });
 
@@ -77,6 +79,11 @@ async function resolveModel(client, ref) {
   return { problem: { error: `No model matches "${ref}". Use list-model-gaps with gap "all" to see the inventory.` } };
 }
 
+/** The model as the workflow validator sees it (loadModelDirect: issue API + the linked report), falling back to the search result. */
+async function gateModel(client, model) {
+  return (await loadModelDirect(client, model.key)) || model;
+}
+
 /** What the independence rule says about the person who is asking. */
 async function independenceFor(client, model, context) {
   const base = await getActor(client, who(context));
@@ -88,7 +95,11 @@ async function independenceFor(client, model, context) {
     youCouldApprove: blockers.length === 0,
     reasons: blockers.map((b) => b.message),
     warnings: items.filter((i) => i.level === 'warn').map((b) => b.message),
-    teamContext: ctx.teamContext ? { status: ctx.teamContext.status, summary: ctx.teamContext.text, yourTeams: ctx.teamContext.approverTeams, ownerTeams: ctx.teamContext.ownerTeams, sharedTeams: ctx.teamContext.shared, source: 'Atlassian Teamwork Graph' } : null,
+    // Team context comes from Teamwork Graph only when there is an owner to compare with; an empty owner is a Jira fact.
+    teamContext: ctx.teamContext && ctx.teamContext.status !== 'no-owner' ? { status: ctx.teamContext.status, summary: ctx.teamContext.text, yourTeams: ctx.teamContext.approverTeams, ownerTeams: ctx.teamContext.ownerTeams, sharedTeams: ctx.teamContext.shared, source: 'Atlassian Teamwork Graph (team membership only)' } : null,
+    ownerField: ctx.model.ownerAccountId ? 'set' : 'EMPTY: the Jira field "Model Owner (User)" on this work item names nobody (a Jira fact; Teamwork Graph is not involved)',
+    ownerSource: 'the Jira field "Model Owner (User)" on the work item (ownership never comes from Teamwork Graph)',
+    youAreTheOwner: !!ctx.model.ownerAccountId && ctx.model.ownerAccountId === ctx.actor.accountId,
     rule: INDEPENDENCE_NOTE,
   };
 }
@@ -121,14 +132,15 @@ export const listModelGaps = (payload, context) =>
       inventoryTotals: { activeModels: stats.total, overdue: stats.overdue, missingEvidence: stats.missingEvidence, staleEvidence: stats.staleEvidence, withOpenHighFindings: stats.openHigh },
       count: filtered.length,
       models: filtered.map(brief),
-      note: `Sorted by riskScore (tier-weighted). Gaps: overdue = validation due date has passed; missingEvidence = no validation report attached; staleEvidence = report attached but the validation behind it is older than the tier limit in the site policy (${Object.entries((await client.policy()).evidenceMaxAgeDays).map(([t, d]) => `${t} ${d} days`).join(', ')}); openHighFindings = unresolved High-severity findings.`,
+      note: `Sorted by riskScore (tier-weighted). Show the gaps with the plain labels given in each model's gaps list (never field names). Overdue = validation due date has passed; Missing evidence = no validation report attached; Stale evidence = report attached but the validation behind it is older than the tier limit in the site policy (${Object.entries((await client.policy()).evidenceMaxAgeDays).map(([t, d]) => `${t} ${d} days`).join(', ')}); Open High-severity finding = an unresolved High-severity finding. A historical public-record replay has no current due date, so it is never overdue.`,
     };
   });
 
 export const getModelDossier = (payload, context) =>
   guard(context, async (client) => {
-    const { model, problem } = await resolveModel(client, payload.model);
-    if (problem) return problem;
+    const found = await resolveModel(client, payload.model);
+    if (found.problem) return found.problem;
+    const model = await gateModel(client, found.model);
     // Page text is only returned if the person asking may read that Confluence page.
     const read = async (url) => {
       if (!url) return null;
@@ -147,17 +159,32 @@ export const getModelDossier = (payload, context) =>
       approvalGate: { canBeApproved: model.gate.ok, blockers: model.gate.blockers.map((b) => b.message), warnings: model.gate.warnings.map((w) => w.message) },
       explanation: explained(model),
       independence,
-      approvalAttempts: await (async () => { const full = await loadModelDirect(client, model.key); const s = summariseAttempts(full.attempts); const chain = await checkAttempts(client, model.key, full.attempts); return { ...s, chain: chain.status === 'verified' ? `verified (${chain.signed} signed entries)` : chain.status === 'broken' ? `BROKEN: ${chain.reason}` : chain.status, latest: ((full.attempts && full.attempts.entries) || []).slice(0, 8).map(describeAttempt) }; })(),
+      approvalAttempts: await (async () => { const full = model; const s = summariseAttempts(full.attempts); const chain = await checkAttempts(client, model.key, full.attempts); return { ...s, chain: chain.status === 'verified' ? `verified (${chain.signed} signed entries)` : chain.status === 'broken' ? `BROKEN: ${chain.reason}` : chain.status, latest: ((full.attempts && full.attempts.entries) || []).slice(0, 8).map(describeAttempt) }; })(),
       lastApprovalRecord: model.approval ? { approvedBy: model.approval.approvedBy?.displayName, at: model.approval.at, evidenceAgeDaysAtApproval: model.approval.evidenceAgeDays } : null,
       documentation: documentation || 'MISSING - no model documentation page is linked',
       validationReport: validationReport || 'MISSING - no validation evidence is attached',
+      // What the gate itself verified in the report. A draft may only describe sections listed as present.
+      gateVerifiedReport: model.reportScreen && model.reportScreen.checked
+        ? {
+            sectionsPresent: (model.reportScreen.elements || []).filter((e) => e.state === 'present').map((e) => e.label),
+            sectionsMissing: model.reportScreen.missing || [],
+            sectionsEmpty: model.reportScreen.empty || [],
+            keyResultsProblems: (model.reportResults && model.reportResults.problems) || [],
+            note: 'Write about a validation area only if it is in sectionsPresent. For a missing or empty section write "Not evidenced: the validation report has no written section on ...". Never infer a section from other text.',
+          }
+        : null,
     };
   });
 
-export const checkApprovalReadiness = (payload, context) =>
+export const checkApprovalReadiness = (payload, context) => checkApprovalReadinessIn(undefined, payload, context);
+
+/** check-approval-readiness against the given client (Forge in production, the sandbox in tests and the attack suite). */
+export const checkApprovalReadinessIn = (given, payload, context) =>
   guard(context, async (client) => {
-    const { model, problem } = await resolveModel(client, payload.model);
-    if (problem) return problem;
+    const found = await resolveModel(client, payload.model);
+    if (found.problem) return found.problem;
+    // The full gate, read straight from the work item and its report: the same call the validator and request-approval make.
+    const model = await gateModel(client, found.model);
     return {
       key: model.key,
       url: model.url,
@@ -172,7 +199,7 @@ export const checkApprovalReadiness = (payload, context) =>
       explanation: explained(model),
       note: 'This is the same rule the Jira workflow validator enforces on the "Approve" transition.',
     };
-  });
+  }, given);
 
 export const publishValidationSummary = (payload, context) =>
   guard(context, async (client) => {
@@ -242,7 +269,7 @@ export const generateRegulatorPack = (payload, context) =>
 
 // ---- Read-only tools added for the MCP server (also available to the Rovo agent) ----------
 
-/** The gate policy in force, rule by rule, with the SR 11-7 / EU AI Act / ISO 42001 mapping. */
+/** The gate policy in force, rule by rule, with the SR 26-2 / EU AI Act / ISO 42001 mapping. */
 export const getGatePolicy = (payload, context) =>
   guard(context, async (client) => {
     const policy = await client.policy();

@@ -1,33 +1,39 @@
+Captured 2026-12-04T18:15:38Z on one-atlas-otsx (production app 4.44.0), asked as Kaushik in Rovo Chat. Nothing confirmed or published. Unedited.
+
 Sent by user
 
 Draft a validation summary for the Swaption SABR Calibrator
 
 Sent by Rovo
 
-I have drafted the validation summary for Swaption SABR Calibrator v2 (https://one-atlas-otsx.atlassian.net/browse/MRM-15) based on the model dossier.
+I have drafted a validation summary for the Swaption SABR Calibrator v2 (https://one-atlas-otsx.atlassian.net/browse/MRM-15).
+
+Approval Gate Status
+
+Result: Cannot be approved
+
+Blocker: The validation report does not cover what the policy requires for Tier 2: no section on Outcomes analysis and back-testing, Limitations and assumptions.
+
+Independence: The model has no named owner (the Model Owner (User) field in Jira is empty), so independence from the owner cannot be established.
+
+Draft Validation Summary
 
 Executive Summary
-
-The Swaption SABR Calibrator v2 is a Tier 2 pricing model used to calibrate smile parameters for the swaption volatility cube across USD, EUR, GBP, and JPY. The validation, completed on 2025-12-23, confirmed the model's conceptual soundness and implementation accuracy, with independent replication matching calibrated vols within 0.1 bp for 98% of grid points. All findings from the validation cycle, including documentation of beta parameters and JPY alert thresholds, have been remediated and verified. The model currently passes all approval gate requirements with no open findings or stale evidence.
+The Swaption SABR Calibrator v2 is a Tier 2 pricing model used to calibrate SABR smile parameters for swaption volatility cubes. The validation performed on 2025-12-24 concluded that the model's conceptual design and data quality are appropriate for its intended use in pricing vanilla and Bermudan swaptions. While the model passed its performance metric—replicating 98% of grid points within 0.1 bp—the validation documentation is currently incomplete. Specifically, the report lacks required sections on outcomes analysis and limitations, which prevents formal approval at this time. Two findings related to beta parameter documentation and JPY alert thresholds have been identified and closed.
 
 Assessment
 
-Conceptual Soundness
-The model employs a shifted SABR methodology per expiry-tenor point, utilizing a fixed beta by currency and Levenberg-Marquardt calibration to broker cubes. It includes a no-arbitrage check on implied density. The use of a shift parameter to handle low-strike behavior and parameter-space interpolation for illiquid long-tenor points are appropriate for the intended use in pricing vanilla and Bermudan swaptions.
+Conceptual Soundness: The model design was reviewed against documentation and industry practice. The methodology employs a Shifted SABR approach per expiry-tenor point with currency-fixed beta parameters, calibrated via the Levenberg-Marquardt algorithm to broker cubes. It includes a no-arbitrage check on the implied density.
 
-Data and Implementation
-The model utilizes broker swaption cubes for major currencies (USD, EUR, GBP, JPY) snapped at market close. Implementation testing by Independent Model Validation successfully replicated calibrated vols within a tight tolerance of 0.1 bp normal vol for the vast majority of the grid. Documentation gaps regarding currency-specific beta choices were identified and subsequently remediated with sensitivity analysis.
+Data and Implementation: Input data consists of broker swaption cubes for USD, EUR, GBP, and JPY snapped at market close. These inputs were reconciled to source and tested for completeness and relevance during the validation.
 
-Outcomes Analysis
-Outcomes analysis included density checks which confirmed no negative probabilities within the quoted strike range. Furthermore, Bermudan repricing tests against an alternative Hull-White calibration were found to be within acceptable tolerances, supporting the model's performance in its primary risk management application.
+Outcomes Analysis / Back-testing: Not evidenced: the validation report has no written section on Outcomes analysis and back-testing. (Note: While "Key Results" mention a back-test pass, the gate identifies the formal section as missing).
 
-Ongoing Monitoring
-The monitoring framework consists of a daily calibration error dashboard and monthly density checks for negative probabilities. A previously identified gap regarding the missing calibration error alert threshold for the JPY cube has been addressed and integrated into the monitoring dashboard.
+Ongoing Monitoring: The monitoring framework was found proportionate to the model's tier. It includes a daily calibration error dashboard and a monthly density check for negative probabilities. A previous gap regarding JPY cube alert thresholds has been remediated.
+
+Limitations: Not evidenced: the validation report has no written section on Limitations and assumptions.
 
 Recommendation
+Do not approve (Blocked by approval gate due to missing report sections and missing owner field).
 
-Approve
-
-Would you like me to publish this summary to Confluence? (Note: The draft will be linked to the Jira issue and requires final sign-off by an independent validator).
-
-
+Would you like me to publish this draft to Confluence? (Note: It will still require sign-off by an independent validator in Jira).
